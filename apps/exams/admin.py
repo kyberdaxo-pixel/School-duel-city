@@ -1,3 +1,4 @@
 from django.contrib import admin
+from .models import Exam, Question, QuestionOption, ExamAttempt, Answer, ExamEvent, AbsenceExcuse
 
-# Register your models here.
+admin.site.register([Exam, Question, QuestionOption, ExamAttempt, Answer, ExamEvent, AbsenceExcuse])

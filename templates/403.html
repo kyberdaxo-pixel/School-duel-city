@@ -1,0 +1,4 @@
+{% extends 'base.html' %}{% load ui %}
+{% block title %}Kirish cheklandi{% endblock %}
+{% block content %}<section class="card empty-state" style="max-width:700px;margin:40px auto"><span class="empty-icon">{% icon 'shield' %}</span><h2>403 · Kirish cheklandi</h2><p>Bu sahifa yoki amal sizning rola va maktabingiz uchun mavjud emas.</p><a class="button button-primary" href="{% url 'dashboard' %}">Boshlang‘ich panel</a></section>{% endblock %}
+{% block public_content %}<section class="card empty-state" style="max-width:700px;margin:40px auto"><span class="empty-icon">{% icon 'shield' %}</span><h2>403 · Kirish cheklandi</h2><p>Bu sahifa yoki amal siz uchun mavjud emas.</p><a class="button button-primary" href="{% url 'login' %}">Kirish sahifasi</a></section>{% endblock %}

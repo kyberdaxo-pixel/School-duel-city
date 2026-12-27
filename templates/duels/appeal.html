@@ -1,0 +1,7 @@
+{% extends 'base.html' %}{% load ui %}
+{% block title %}Bellashuv nizomi{% endblock %}
+{% block page_title %}Apellyatsiya{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h2>Bellashuv nizomi</h2><p>{{ duel.name }} · {{ school.name }}</p></div><a class="button" href="{% url 'duel_detail' duel.id %}">Orqaga</a></div>
+<section class="card" style="max-width:800px"><div class="card-body"><p class="muted">Natija yoki tartib bilan bog‘liq nizingizni yozing. Moderator ko‘rib chiqadi.</p><form method="post">{% csrf_token %}{% include 'core/form_fields.html' with form=form %}<div class="form-actions"><button class="button button-primary" type="submit">Nizom yuborish</button></div></form></div></section>
+{% endblock %}

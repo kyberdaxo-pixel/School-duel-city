@@ -1,0 +1,4 @@
+{% extends 'base.html' %}{% load ui %}
+{% block title %}Sahifa topilmadi{% endblock %}
+{% block content %}<section class="card empty-state" style="max-width:700px;margin:40px auto"><span class="empty-icon">{% icon 'alert' %}</span><h2>404 · Sahifa topilmadi</h2><p>Havola noto‘g‘ri yoki sahifa ko‘chirilgan bo‘lishi mumkin.</p><a class="button button-primary" href="{% url 'dashboard' %}">Boshlang‘ich panel</a></section>{% endblock %}
+{% block public_content %}<section class="card empty-state" style="max-width:700px;margin:40px auto"><span class="empty-icon">{% icon 'alert' %}</span><h2>404 · Sahifa topilmadi</h2><p>Havola noto‘g‘ri yoki sahifa ko‘chirilgan bo‘lishi mumkin.</p><a class="button button-primary" href="{% url 'login' %}">Kirish sahifasi</a></section>{% endblock %}

@@ -1,0 +1,85 @@
+{% load static ui %}
+<!doctype html>
+<html lang="uz" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#c9252d">
+  <title>{% block title %}School Duel City{% endblock %} · School Duel City</title>
+  <link rel="icon" href="{% static 'img/favicon.svg' %}" type="image/svg+xml">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  <script>
+    (function () {
+      try { document.documentElement.dataset.theme = localStorage.getItem('sdc-theme') || 'light'; } catch (e) {}
+    })();
+  </script>
+</head>
+<body class="{% if hide_chrome %}public-body{% endif %}">
+{% if user.is_authenticated and not hide_chrome %}
+  <div class="app-shell">
+    <div class="sidebar-scrim" data-sidebar-close></div>
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="{% url 'dashboard' %}" aria-label="School Duel City">
+        <span class="brand-mark"><span></span><span></span><span></span></span>
+        <span class="brand-copy"><strong>School</strong><em>Duel City</em></span>
+      </a>
+      <div class="school-chip">
+        <span class="school-chip-icon">{% icon 'school' %}</span>
+        <span><small>FAOL MAKTAB</small><strong>{{ current_school.name|default:'Butun shahar' }}</strong></span>
+      </div>
+      <nav class="main-nav" aria-label="Asosiy menyu">
+        <span class="nav-label">BOSHQARUV</span>
+        <a class="nav-item {% if request.path == '/dashboard/' or request.path == '/' %}active{% endif %}" href="{% url 'dashboard' %}">{% icon 'home' %}<span>Boshlang‘ich panel</span></a>
+        <a class="nav-item {% if '/duels' in request.path %}active{% endif %}" href="{% url 'duels' %}">{% icon 'map' %}<span>Duel City</span><span class="nav-dot"></span></a>
+        <a class="nav-item {% if '/exams' in request.path %}active{% endif %}" href="{% url 'exams' %}">{% icon 'exam' %}<span>Imtihonlar</span></a>
+        {% if user.is_superuser or user.role == 'school_admin' or user.role == 'teacher' %}
+        <a class="nav-item {% if '/reports' in request.path %}active{% endif %}" href="{% url 'reports' %}">{% icon 'chart' %}<span>Hesobotlar</span></a>
+        {% endif %}
+        <span class="nav-label nav-label-spaced">TASHKILLASH</span>
+        {% if user.is_superuser or user.role == 'school_admin' %}
+        <a class="nav-item {% if '/schools' in request.path or '/classes' in request.path or '/settings' in request.path %}active{% endif %}" href="{% if current_school %}{% url 'school_detail' current_school.id %}{% else %}{% url 'schools' %}{% endif %}">{% icon 'school' %}<span>Maktab va sinflar</span></a>
+        <a class="nav-item {% if '/users' in request.path %}active{% endif %}" href="{% url 'users' %}">{% icon 'users' %}<span>Foydalanuvchilar</span></a>
+        {% endif %}
+        <a class="nav-item {% if '/billing' in request.path %}active{% endif %}" href="{% url 'billing' %}">{% icon 'card' %}<span>Obuna va to‘lov</span></a>
+        {% if user.is_superuser or user.role == 'school_admin' or user.role == 'moderator' or user.role == 'support_agent' or user.role == 'finance_admin' %}
+        <a class="nav-item {% if '/audit' in request.path %}active{% endif %}" href="{% url 'audit' %}">{% icon 'shield' %}<span>Xavfsizlik</span></a>
+        {% endif %}
+      </nav>
+      <div class="sidebar-bottom">
+        <a class="nav-item {% if request.path == '/profile/' %}active{% endif %}" href="{% url 'profile' %}">{% icon 'user' %}<span>Mening profilim</span></a>
+        {% if user.is_superuser or user.role == 'school_admin' %}<a class="nav-item" href="{% url 'school_settings' %}">{% icon 'settings' %}<span>Sozlamalar</span></a>{% else %}<a class="nav-item" href="{% url 'sessions' %}">{% icon 'settings' %}<span>Sessiyalar va xavfsizlik</span></a>{% endif %}
+        <div class="sidebar-profile">
+          <span class="avatar avatar-small">{{ user.display_name|initials }}</span>
+          <span class="sidebar-profile-copy"><strong>{{ user.display_name }}</strong><small>{{ user.get_role_display }}</small></span>
+          <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="icon-button subtle" title="Chiqish">{% icon 'logout' %}</button></form>
+        </div>
+      </div>
+    </aside>
+    <main class="main-shell">
+      <header class="topbar">
+        <div class="topbar-title">
+          <button class="icon-button menu-button" data-sidebar-open aria-label="Menyuni ochish">{% icon 'menu' %}</button>
+          <div><span class="eyebrow">SCHOOL DUEL CITY</span><h1>{% block page_title %}Boshlang‘ich panel{% endblock %}</h1></div>
+        </div>
+        <div class="topbar-actions">
+          <span class="save-state"><i></i> Ma’lumotlar himoyalangan</span>
+          <button class="icon-button theme-toggle" data-theme-toggle aria-label="Temani almashtirish">{% icon 'moon' class_name='moon-icon' %}{% icon 'sun' class_name='sun-icon' %}</button>
+          <a class="icon-button notification-button" href="{% if user.is_superuser or user.role == 'school_admin' or user.role == 'moderator' or user.role == 'support_agent' or user.role == 'finance_admin' %}{% url 'audit' %}{% else %}{% url 'sessions' %}{% endif %}" aria-label="Bildirishnomalar va sessiyalar">{% icon 'bell' %}<span></span></a>
+          <a class="topbar-avatar" href="{% url 'profile' %}">{{ user.display_name|initials }}</a>
+        </div>
+      </header>
+      <div class="page-content">
+        {% if messages %}<div class="messages">{% for message in messages %}<div class="message message-{{ message.tags }}">{% icon 'check' %}<span>{{ message }}</span><button data-dismiss-message aria-label="Yopish">×</button></div>{% endfor %}</div>{% endif %}
+        {% block content %}{% endblock %}
+      </div>
+      <footer class="site-footer"><span>© 2026 School Duel City</span><span class="footer-developer"><strong>Developed by Xalilulloh</strong></span></footer>
+    </main>
+  </div>
+{% else %}
+  {% block public_content %}{% endblock %}
+  <footer class="public-footer"><span>School Duel City · Ta’limni birga yuksaltiramiz</span><span><strong>Developed by Xalilulloh</strong></span></footer>
+{% endif %}
+<script src="{% static 'js/app.js' %}"></script>
+{% block extra_scripts %}{% endblock %}
+</body>
+</html>

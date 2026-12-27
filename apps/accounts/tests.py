@@ -1,3 +1,18 @@
+import os
+from unittest.mock import patch
+from django.core.management import call_command
 from django.test import TestCase
+from .models import User
+from apps.schools.models import School
 
-# Create your tests here.
+
+class SuperuserCommandTests(TestCase):
+    def test_command_creates_hashed_superuser_without_source_password(self):
+        with patch.dict(os.environ, {'DJANGO_SUPERUSER_PASSWORD': 'a-strong-test-password'}):
+            call_command('create_platform_superuser', username='test_root', verbosity=0)
+        user = User.objects.get(username='test_root')
+        self.assertTrue(user.is_superuser)
+        self.assertEqual(user.role, 'superadmin')
+        self.assertTrue(user.check_password('a-strong-test-password'))
+        self.assertNotEqual(user.password, 'a-strong-test-password')
+        self.assertTrue(School.objects.filter(code='XALILULLOH').exists())

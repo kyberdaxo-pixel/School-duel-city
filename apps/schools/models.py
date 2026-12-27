@@ -1,3 +1,141 @@
+from decimal import Decimal
 from django.db import models
 
-# Create your models here.
+
+class School(models.Model):
+    class Tariff(models.TextChoices):
+        PILOT_FREE = 'pilot_free', 'Pilot Free'
+        BASE = 'base', 'Baza'
+        PREMIUM = 'premium', 'Premium'
+        UNLIMITED = 'unlimited', 'Unlimited'
+
+    name = models.CharField(max_length=180)
+    official_name = models.CharField(max_length=240, blank=True)
+    code = models.CharField(max_length=30, unique=True)
+    logo = models.ImageField(upload_to='schools/logos/', blank=True, null=True)
+    address = models.CharField(max_length=255, blank=True)
+    phone = models.CharField(max_length=40, blank=True)
+    signature_text = models.CharField(max_length=180, blank=True)
+    stamp_text = models.CharField(max_length=180, blank=True)
+    tariff = models.CharField(max_length=20, choices=Tariff.choices, default=Tariff.PILOT_FREE)
+    rating = models.PositiveIntegerField(default=1200)
+    map_x = models.PositiveSmallIntegerField(default=50)
+    map_y = models.PositiveSmallIntegerField(default=50)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def display_name(self):
+        return self.official_name or self.name
+
+
+class AcademicYear(models.Model):
+    school = models.ForeignKey(School, on_delete=models.CASCADE, related_name='academic_years')
+    name = models.CharField(max_length=40)
+    start_date = models.DateField()
+    end_date = models.DateField()
+    is_current = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ['-start_date']
+        constraints = [models.UniqueConstraint(fields=['school', 'name'], name='unique_school_academic_year')]
+
+    def __str__(self):
+        return f'{self.school.name} · {self.name}'
+
+
+class ClassGroup(models.Model):
+    school = models.ForeignKey(School, on_delete=models.CASCADE, related_name='classes')
+    academic_year = models.ForeignKey(AcademicYear, on_delete=models.CASCADE, related_name='classes')
+    name = models.CharField(max_length=40)
+    grade = models.PositiveSmallIntegerField(default=9)
+    is_archived = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['grade', 'name']
+        constraints = [models.UniqueConstraint(fields=['academic_year', 'name'], name='unique_class_name_year')]
+
+    def __str__(self):
+        return self.name
+
+
+class Subject(models.Model):
+    school = models.ForeignKey(School, on_delete=models.CASCADE, related_name='subjects')
+    name = models.CharField(max_length=120)
+    code = models.CharField(max_length=20, blank=True)
+
+    class Meta:
+        ordering = ['name']
+        constraints = [models.UniqueConstraint(fields=['school', 'name'], name='unique_school_subject')]
+
+    def __str__(self):
+        return self.name
+
+
+class Enrollment(models.Model):
+    student = models.ForeignKey('accounts.User', on_delete=models.CASCADE, related_name='enrollments')
+    class_group = models.ForeignKey(ClassGroup, on_delete=models.CASCADE, related_name='enrollments')
+    academic_year = models.ForeignKey(AcademicYear, on_delete=models.CASCADE, related_name='enrollments')
+    is_active = models.BooleanField(default=True)
+    joined_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['class_group__name', 'student__first_name']
+        constraints = [models.UniqueConstraint(fields=['student', 'academic_year'], name='unique_student_year')]
+
+    def __str__(self):
+        return f'{self.student} · {self.class_group}'
+
+
+class TeacherAssignment(models.Model):
+    teacher = models.ForeignKey('accounts.User', on_delete=models.CASCADE, related_name='teacher_assignments')
+    class_group = models.ForeignKey(ClassGroup, on_delete=models.CASCADE, related_name='teacher_assignments')
+    subject = models.ForeignKey(Subject, on_delete=models.CASCADE, related_name='teacher_assignments')
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['teacher', 'class_group', 'subject'], name='unique_teacher_assignment')]
+
+    def __str__(self):
+        return f'{self.teacher} · {self.class_group} · {self.subject}'
+
+
+class SchoolSettings(models.Model):
+    school = models.OneToOneField(School, on_delete=models.CASCADE, related_name='settings')
+    exam_start_time = models.TimeField(default='09:00')
+    exam_end_time = models.TimeField(default='14:00')
+    min_passing_percent = models.PositiveSmallIntegerField(default=50)
+    attendance_threshold = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('95.00'))
+    attendance_penalty = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('5.00'))
+    allow_excused_absence = models.BooleanField(default=True)
+    session_duration_minutes = models.PositiveIntegerField(default=120)
+    password_min_length = models.PositiveSmallIntegerField(default=8)
+    export_enabled = models.BooleanField(default=True)
+    notify_exam_start = models.BooleanField(default=True)
+    notify_attendance = models.BooleanField(default=True)
+    notify_exports = models.BooleanField(default=True)
+    notify_duels = models.BooleanField(default=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f'Settings · {self.school}'
+
+
+class ParentLink(models.Model):
+    parent = models.ForeignKey('accounts.User', on_delete=models.CASCADE, related_name='children_links')
+    student = models.ForeignKey('accounts.User', on_delete=models.CASCADE, related_name='parent_links')
+    created_by = models.ForeignKey('accounts.User', on_delete=models.SET_NULL, null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['parent', 'student'], name='unique_parent_child')]
+
+    def __str__(self):
+        return f'{self.parent} → {self.student}'
