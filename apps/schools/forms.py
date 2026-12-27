@@ -109,7 +109,7 @@ class TeacherAssignmentForm(forms.ModelForm):
             from apps.accounts.models import User
             self.fields['teacher'].queryset = User.objects.filter(role='teacher', school=school)
             self.fields['class_group'].queryset = school.classes.all()
-            self.fields['subject'].queryset = school.subjects.all()
+            self.fields['subject'].queryset = Subject.catalog_for_school(school)
 
     def clean(self):
         cleaned = super().clean()
@@ -146,3 +146,24 @@ class ParentLinkForm(forms.ModelForm):
             if parent.pk == student.pk:
                 self.add_error('student', 'Bir xil akkaunt tanlangan.')
         return cleaned
+
+
+class AddStudentForm(forms.Form):
+    """Teacher manually adds a student to his class."""
+    first_name = forms.CharField(label='Ism', max_length=150)
+    last_name = forms.CharField(label='Familiya', max_length=150, required=False)
+    username = forms.CharField(label='Login (bo‘sh bo‘lsa avtomatik)', max_length=150, required=False)
+    email = forms.EmailField(label='Email (ixtiyoriy)', required=False)
+
+    def clean_username(self):
+        username = (self.cleaned_data.get('username') or '').strip()
+        if username:
+            from apps.accounts.models import User
+            if User.objects.filter(username__iexact=username).exists():
+                raise forms.ValidationError('Bu login allaqachon band.')
+        return username
+
+
+class ClassImportForm(forms.Form):
+    file = forms.FileField(label='Excel (.xlsx) yoki CSV fayl')
+    help_text = 'Ustunlar: first_name, last_name (yoki ism, familiya), username, email'

@@ -18,6 +18,31 @@
   document.querySelectorAll('[data-sidebar-close]').forEach(function () {
     document.body.classList.remove('sidebar-open');
   });
+  // Teacher extra section: role = teacher reveal subjects + optional class.
+  document.querySelectorAll('select[name="role"]').forEach(function (select) {
+    var targets = [];
+    ['id_subjects', 'id_class_group'].forEach(function (id) {
+      var el = document.getElementById(id);
+      var wrap = el ? el.closest('.field') : null;
+      if (wrap) targets.push(wrap);
+      if (el && el.type === 'checkbox') { /* multiple checkboxes share id via labels */ }
+    });
+    // CheckboxSelectMultiple renders many inputs; toggle their common container too.
+    document.querySelectorAll('input[name="subjects"]').forEach(function (input) {
+      var wrap = input.closest('.field');
+      if (wrap && targets.indexOf(wrap) === -1) targets.push(wrap);
+    });
+    function sync() {
+      var show = select.value === 'teacher';
+      targets.forEach(function (wrap) { wrap.style.display = show ? '' : 'none'; });
+    }
+    select.addEventListener('change', sync);
+    sync();
+  });
+  // Close the mobile sidebar after tapping a nav link.
+  document.querySelectorAll('.main-nav .nav-item').forEach(function (link) {
+    link.addEventListener('click', function () { document.body.classList.remove('sidebar-open'); });
+  });
   document.querySelectorAll('[data-dismiss-message]').forEach(function (button) {
     button.addEventListener('click', function () { button.parentElement.remove(); });
   });

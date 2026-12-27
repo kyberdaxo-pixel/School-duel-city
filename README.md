@@ -1,18 +1,17 @@
 # School Duel City
 
-Django + PostgreSQL platform for school exams, teacher question banks, student attempts, Duel City inter-school leagues, reports, subscriptions and security audit logs.
+Django platform for school exams, teacher question banks, student attempts, Duel City inter-school leagues, reports, subscriptions and security audit logs. Runs on SQLite 3 locally, PostgreSQL anywhere, and Supabase (PostgreSQL) in production — all keys live in `.env`.
 
-## Quick start
+## Quick start (local, SQLite 3)
 
 ```bash
 python -m venv .venv
-. .venv/bin/activate
+. .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-cp .env.example .env
-# Edit .env with your PostgreSQL credentials and a strong SECRET_KEY.
+cp .env.example .env        # defaults to DATABASE_URL=sqlite:///db.sqlite3
 python manage.py migrate
 
-# Create the initial platform superuser. The password is read only from the environment.
+# Create the initial platform superuser (password only from the environment):
 export DJANGO_SUPERUSER_USERNAME=xalilulloh
 export DJANGO_SUPERUSER_PASSWORD='choose-a-strong-password'
 python manage.py create_platform_superuser --username xalilulloh
@@ -20,27 +19,57 @@ python manage.py create_platform_superuser --username xalilulloh
 python manage.py runserver 0.0.0.0:8000
 ```
 
-Open `http://localhost:8000/`. The initial superuser is a staff/superuser with the `superadmin` role. Its password is stored only as a Django password hash; it is not written to source code or `.env.example`.
+Open `http://localhost:8000/`. If `TELEGRAM_BOT_TOKEN` is set in `.env`, the
+Telegram bot starts **in the same process** as `runserver` (see below) — no
+second terminal needed.
 
-### PostgreSQL configuration
+### Database configuration (SQLite / PostgreSQL / Supabase)
 
-Set either `DATABASE_URL` or the individual `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD` variables. PostgreSQL is the default engine. `DB_ENGINE=sqlite3` is an explicit local-test escape hatch and is not the production configuration.
+Pick one option in `.env` (see `.env.example` for all keys):
 
-For a self-contained development database, install the optional development requirements and use the `pgserver` package documented at <https://github.com/orm011/pgserver>. The application itself only requires the normal `psycopg` PostgreSQL driver.
+- **Local SQLite 3:** `DATABASE_URL=sqlite:///db.sqlite3` (default in the example).
+- **Supabase:** paste the pooled connection string from *Supabase → Settings →
+  Database → Connection string* into `DATABASE_URL` (or its alias
+  `SUPABASE_DB_URL`). Optional API keys: `SUPABASE_URL`, `SUPABASE_ANON_KEY`,
+  `SUPABASE_SERVICE_ROLE_KEY`.
+- **Any PostgreSQL:** comment out `DATABASE_URL` and set `POSTGRES_HOST`,
+  `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`
+  (or a plain `postgresql://…` `DATABASE_URL`).
+
+### Telegram bot
+
+Set in `.env`: `TELEGRAM_BOT_TOKEN` (from @BotFather),
+`TELEGRAM_ADMIN_CHAT_ID`, and the optional role fallbacks
+`TELEGRAM_DIRECTOR_CHAT_ID`, `TELEGRAM_TEACHER_CHAT_ID`,
+`TELEGRAM_STUDENT_CHAT_ID`. Each user can also store a personal
+`telegram_chat_id` in his profile — that always wins.
+
+- Superadmin receives an **hourly platform scan** (totals, growth vs the
+  previous period, 14-day chart image).
+- Directors receive their school report; teachers their class report
+  (chart image); students their newest results.
+- Bot commands by role: `/hisobot`, `/sinfim`, `/natija`, `/platforma`, `/help`.
+- Manual runs: `python manage.py telegram_scan [--admin-only]` and
+  `python manage.py run_telegram_bot`.
+- Intervals: `TELEGRAM_ADMIN_SCAN_INTERVAL`, `TELEGRAM_REPORT_INTERVAL`,
+  `TELEGRAM_STUDENT_INTERVAL` (seconds, default 3600 = 1 hour).
 
 ## Main modules
 
-- **accounts**: RBAC roles, admin-created users, CSV/XLSX import, invitation codes, profile editing, password reset, TOTP 2FA, session list and logout-all-devices.
-- **schools**: tenant isolation, academic years, classes, subjects, teacher assignments, class promotion, graduate archive and school settings.
-- **exams**: per-school question bank, single/multiple/numeric/essay/image questions, draft/review/published/locked workflow, shuffling, attempt limits, timer, automatic submission, local backup and server autosave.
+- **accounts**: RBAC roles (superadmin, director/school_admin, teacher, student, parent, moderator, finance, support), admin-created users with auto-generated passwords shown once on the user card, role editing from the admin panel, profile self-editing, class/subject **change requests** (admin *or* director approval applies the change), CSV/XLSX import, invitation codes, password reset, TOTP 2FA, sessions.
+- **schools**: tenant isolation (users of different schools never mix), school list for the superadmin (click a school to open it and add users there), **global subjects catalogue** created by the superadmin that is constant for every school, academic years, classes, teacher assignments (a teacher may have **multiple subjects**; the class assignment is optional and never errors), class promotion, graduate archive.
+- **Teacher "Sinfim"**: the teacher sees only his own class(es), adds students manually or imports them from Excel/CSV (auto login/passwords), opens each student and sees every result **question by question — where exactly mistakes were made**, and downloads the class report (XLSX with a chart, PDF with a diagram).
+- **Role sidebars**: every role gets its own panel (superadmin: Maktablar/Fanlar/Foydalanuvchilar/Loglar/Moliya; director; teacher: Sinfim; student: Natijalarim; parent; finance; moderator/support). The sidebar scrolls with the mouse at any browser zoom.
+- **exams**: per-school question bank (global + own subjects), single/multiple/numeric/essay/image questions, draft/review/published/locked workflow, shuffling, attempt limits, timer, automatic submission, local backup and server autosave.
 - **duels**: school/class/league formats, Duel City map, attendance penalty, ELO updates, PDF diplomas and appeals.
-- **reports**: KPI/trend views, weak-topic analysis, 95% attendance indicator, XLSX and PDF exports.
+- **reports**: KPI/trend views, exam results with per-question analysis, weak-topic analysis, class reports with diagrams, 95% attendance indicator, XLSX and PDF exports; students/parents see only their own results.
 - **billing**: pilot/base/premium/unlimited tariffs, price multipliers, receipt upload, manual verification and expiry rules.
-- **audit**: SHA-256 hash-chained security journal with tamper verification.
+- **audit**: SHA-256 hash-chained security journal with tamper verification (visible in the admin panel, filterable by school/action).
+- **telegram_bot**: see "Telegram bot" above; auto-starts with `runserver`.
 
 ## Design
 
-The interface uses a calm light/dark theme with a red primary accent, responsive sidebar, tabular numeric displays and no heavy frontend framework. Every public, application and Django admin page includes the footer **Developed by Xalilulloh**.
+The interface is a dark-mode SaaS design: pitch-black/obsidian surfaces (`#09090B`–`#11111B`), crimson-red accent (`#EF1D2B`) with a soft red glow on the logo and primary buttons, white display type with a red-highlighted word, muted gray body copy, a translucent pill badge with a red dot, and faint concentric dark-red rings on the hero. A light theme toggle remains available. The sidebar is fully scrollable and reflows at any browser zoom; there is no heavy frontend framework. Every public, application and Django admin page includes the footer **Developed by Xalilulloh**.
 
 ## Tests
 

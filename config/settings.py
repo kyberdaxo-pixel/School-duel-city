@@ -1,8 +1,12 @@
 """Django settings for School Duel City.
 
-PostgreSQL is the default database.  Set DATABASE_URL (or the POSTGRES_*
-variables) for deployment.  DB_ENGINE=sqlite3 is intentionally available only
-for isolated local tests when a PostgreSQL server is not installed.
+All secrets and service keys are read from the environment (.env file).
+The same code base runs against:
+  * Supabase / any PostgreSQL  -> DATABASE_URL=postgresql://... (or
+    SUPABASE_DB_URL) plus the optional SUPABASE_* API keys below;
+  * a plain PostgreSQL server -> POSTGRES_HOST/PORT/DB/USER/PASSWORD;
+  * local SQLite 3             -> DATABASE_URL=sqlite:///db.sqlite3 or
+    DB_ENGINE=sqlite3.
 """
 from pathlib import Path
 from urllib.parse import unquote, urlparse, parse_qs
@@ -35,6 +39,7 @@ INSTALLED_APPS = [
     'apps.reports',
     'apps.billing',
     'apps.audit',
+    'apps.telegram_bot',
 ]
 
 MIDDLEWARE = [
@@ -70,8 +75,17 @@ ASGI_APPLICATION = 'config.asgi.application'
 
 def _database_from_url(url):
     parsed = urlparse(url)
+    if parsed.scheme == 'sqlite':
+        # sqlite:///db.sqlite3 (relative) or sqlite:////abs/path (absolute)
+        name = parsed.path.lstrip('/')
+        if url.startswith('sqlite:////'):
+            name = '/' + name
+        return {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': name or str(BASE_DIR / 'db.sqlite3'),
+        }
     if parsed.scheme not in {'postgres', 'postgresql', 'postgresql+psycopg'}:
-        raise ValueError('DATABASE_URL must be a PostgreSQL URL')
+        raise ValueError('DATABASE_URL must be a PostgreSQL or sqlite URL')
     query = parse_qs(parsed.query)
     return {
         'ENGINE': 'django.db.backends.postgresql',
@@ -85,8 +99,11 @@ def _database_from_url(url):
     }
 
 
-if os.environ.get('DATABASE_URL'):
-    DATABASES = {'default': _database_from_url(os.environ['DATABASE_URL'])}
+# Supabase is plain PostgreSQL: SUPABASE_DB_URL is accepted as an alias so a
+# Supabase connection string can be pasted without renaming the variable.
+_database_url = os.environ.get('DATABASE_URL') or os.environ.get('SUPABASE_DB_URL')
+if _database_url:
+    DATABASES = {'default': _database_from_url(_database_url)}
 elif os.environ.get('DB_ENGINE', 'postgresql') == 'sqlite3':
     # Explicit escape hatch for tests only; production never selects this by default.
     DATABASES = {'default': {
@@ -147,6 +164,34 @@ if not DEBUG:
     SECURE_SSL_REDIRECT = os.environ.get('SECURE_SSL_REDIRECT', '0') == '1'
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
+
+# ---------------------------------------------------------------------------
+# Supabase (optional API credentials; the database itself is reached through
+# DATABASE_URL / SUPABASE_DB_URL above, which is a standard PostgreSQL URL
+# from the Supabase dashboard: Settings -> Database -> Connection string).
+SUPABASE_URL = os.environ.get('SUPABASE_URL', '')
+SUPABASE_ANON_KEY = os.environ.get('SUPABASE_ANON_KEY', '')
+SUPABASE_SERVICE_ROLE_KEY = os.environ.get('SUPABASE_SERVICE_ROLE_KEY', '')
+
+# ---------------------------------------------------------------------------
+# Telegram bot.  All values come from .env; the bot stays completely off
+# unless a token is configured.  When Django is started locally with
+# `python manage.py runserver`, the bot polling/scheduler threads are
+# started automatically in the same process (see apps.telegram_bot).
+TELEGRAM_BOT_TOKEN = os.environ.get('TELEGRAM_BOT_TOKEN', '')
+TELEGRAM_ENABLED = os.environ.get(
+    'TELEGRAM_ENABLED', '1' if TELEGRAM_BOT_TOKEN else '0',
+).lower() in {'1', 'true', 'yes'}
+TELEGRAM_ADMIN_CHAT_ID = os.environ.get('TELEGRAM_ADMIN_CHAT_ID', '')
+TELEGRAM_DIRECTOR_CHAT_ID = os.environ.get('TELEGRAM_DIRECTOR_CHAT_ID', '')
+TELEGRAM_TEACHER_CHAT_ID = os.environ.get('TELEGRAM_TEACHER_CHAT_ID', '')
+TELEGRAM_STUDENT_CHAT_ID = os.environ.get('TELEGRAM_STUDENT_CHAT_ID', '')
+# Seconds between background scans.  The admin growth scan runs hourly by
+# default, as requested; role reports use the same hourly tick by default.
+TELEGRAM_ADMIN_SCAN_INTERVAL = int(os.environ.get('TELEGRAM_ADMIN_SCAN_INTERVAL', '3600'))
+TELEGRAM_REPORT_INTERVAL = int(os.environ.get('TELEGRAM_REPORT_INTERVAL', '3600'))
+TELEGRAM_STUDENT_INTERVAL = int(os.environ.get('TELEGRAM_STUDENT_INTERVAL', '3600'))
+TELEGRAM_POLL_TIMEOUT = int(os.environ.get('TELEGRAM_POLL_TIMEOUT', '20'))
 
 # Keep the development preview usable on Arena's proxy hosts while allowing a
 # strict host list in production.

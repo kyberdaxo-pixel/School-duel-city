@@ -11,9 +11,9 @@ from apps.core.decorators import role_required
 from apps.core.services import attendance_for_exam, record_audit
 from apps.duels.models import Duel
 from apps.exams.models import Exam, ExamAttempt
-from .forms import SchoolSettingsForm, ClassGroupForm, SubjectForm, AcademicYearForm, SchoolForm, EnrollmentForm, TeacherAssignmentForm, ParentLinkForm
+from .forms import AddStudentForm, SchoolSettingsForm, ClassGroupForm, SubjectForm, AcademicYearForm, SchoolForm, EnrollmentForm, TeacherAssignmentForm, ParentLinkForm
 from .models import School, AcademicYear, ClassGroup, Subject, Enrollment, SchoolSettings, TeacherAssignment, ParentLink
-from .services import school_stats, attendance_summary, exam_trend
+from .services import class_students, parse_student_rows, school_stats, attendance_summary, exam_trend, student_attempt_breakdown, teacher_classes
 
 
 def _school(request, required=True):
@@ -63,7 +63,22 @@ def dashboard_view(request):
 @role_required('superadmin')
 def schools_view(request):
     schools = School.objects.annotate(member_count=Count('members'))
-    return render(request, 'schools/schools.html', {'schools': schools})
+    query = request.GET.get('q', '').strip()
+    if query:
+        schools = schools.filter(name__icontains=query) | schools.filter(code__icontains=query)
+    return render(request, 'schools/schools.html', {'schools': schools, 'query': query})
+
+
+@role_required('superadmin')
+def school_create_view(request):
+    form = SchoolForm(request.POST or None, request.FILES or None)
+    if request.method == 'POST' and form.is_valid():
+        school = form.save()
+        SchoolSettings.objects.get_or_create(school=school)
+        record_audit(request, 'school.created', school, f'Maktab yaratildi: {school.name}')
+        messages.success(request, f'{school.name} yaratildi. Endi ichiga kirib foydalanuvchilar qo‘shing.')
+        return redirect('school_detail', school_id=school.id)
+    return render(request, 'schools/school_create.html', {'form': form})
 
 
 @login_required
@@ -79,9 +94,10 @@ def school_detail_view(request, school_id):
     if not request.user.is_superuser and school != request.user.school:
         raise PermissionDenied
     classes = school.classes.select_related('academic_year').prefetch_related('enrollments')
-    subjects = school.subjects.all()
+    subjects = Subject.catalog_for_school(school)
     exams = school.exams.all()[:8]
-    return render(request, 'schools/school_detail.html', {'school': school, 'classes': classes, 'subjects': subjects, 'exams': exams, 'member_count': school.members.count()})
+    members = school.members.order_by('role', 'first_name', 'last_name')[:100]
+    return render(request, 'schools/school_detail.html', {'school': school, 'classes': classes, 'subjects': subjects, 'exams': exams, 'member_count': school.members.count(), 'members': members})
 
 
 @role_required('superadmin', 'school_admin')
@@ -209,15 +225,70 @@ def class_create_view(request):
 
 @role_required('superadmin', 'school_admin')
 def subject_create_view(request):
-    school = _school(request)
     form = SubjectForm(request.POST or None)
     if request.method == 'POST' and form.is_valid():
         obj = form.save(commit=False)
+        if request.user.is_superuser:
+            # Superadmin subjects are global: constant for every school.
+            obj.school = None
+            obj.is_global = True
+            obj.save()
+            record_audit(request, 'subject.global_created', obj, f'Global fan yaratildi: {obj.name}')
+            messages.success(request, 'Fan barcha maktablar uchun qo‘shildi.')
+            return redirect('subjects')
+        school = _school(request)
         obj.school = school
+        obj.is_global = False
         obj.save()
         record_audit(request, 'school.subject_created', obj, f'Fan yaratildi: {obj.name}')
         return redirect('school_detail', school_id=school.id)
+    school = None if request.user.is_superuser else _school(request, required=False)
     return render(request, 'schools/form.html', {'form': form, 'title': 'Yangi fan', 'school': school})
+
+
+@role_required('superadmin')
+def subjects_view(request):
+    """Superadmin fanlar katalogi: these subjects are constant for all schools."""
+    subjects = Subject.objects.filter(is_global=True).annotate(usage=Count('exams'))
+    local_count = Subject.objects.filter(is_global=False).count()
+    return render(request, 'schools/subjects.html', {'subjects': subjects, 'local_count': local_count})
+
+
+@role_required('superadmin', 'school_admin')
+def subject_update_view(request, subject_id):
+    subject = get_object_or_404(Subject, pk=subject_id)
+    if subject.is_global and not request.user.is_superuser:
+        raise PermissionDenied
+    if not subject.is_global and not request.user.is_superuser and subject.school_id != request.user.school_id:
+        raise PermissionDenied
+    form = SubjectForm(request.POST or None, instance=subject)
+    if request.method == 'POST' and form.is_valid():
+        form.save()
+        record_audit(request, 'subject.updated', subject, f'Fan tahrirlandi: {subject.name}')
+        messages.success(request, 'Fan saqlandi.')
+        return redirect('subjects' if subject.is_global else 'school_detail', school_id=subject.school_id) if not subject.is_global else redirect('subjects')
+    return render(request, 'schools/form.html', {'form': form, 'title': 'Fanni tahrirlash', 'school': subject.school})
+
+
+@role_required('superadmin', 'school_admin')
+@require_POST
+def subject_delete_view(request, subject_id):
+    subject = get_object_or_404(Subject, pk=subject_id)
+    if subject.is_global and not request.user.is_superuser:
+        raise PermissionDenied
+    if not subject.is_global and not request.user.is_superuser and subject.school_id != request.user.school_id:
+        raise PermissionDenied
+    from django.db.models import ProtectedError
+    school_id = subject.school_id
+    name = subject.name
+    try:
+        subject.delete()
+    except ProtectedError:
+        messages.error(request, f'“{name}” fani imtihonlarda ishlatilganligi uchun o‘chirib bo‘lmaydi.')
+    else:
+        record_audit(request, 'subject.deleted', None, f'Fan o‘chirildi: {name}')
+        messages.success(request, 'Fan o‘chirildi.')
+    return redirect('subjects') if subject.is_global else redirect('school_detail', school_id=school_id)
 
 
 @role_required('superadmin', 'school_admin')
@@ -285,3 +356,186 @@ def graduate_archive_view(request, class_id):
     record_audit(request, 'school.graduates_archived', class_group, 'Bitiruvchilar arxivlandi')
     messages.success(request, 'Bitiruvchilar arxivlandi. Natijalar o‘chilmadi.')
     return redirect('school_detail', school_id=class_group.school_id)
+
+
+# ---------------------------------------------------------------------------
+# Teacher "Sinfim": own class students, manual add, Excel import, results.
+# ---------------------------------------------------------------------------
+
+def _teacher_class_or_404(request, class_id):
+    class_group = get_object_or_404(ClassGroup, pk=class_id)
+    if request.user.is_superuser:
+        return class_group
+    if request.user.role == 'teacher':
+        allowed = teacher_classes(request.user)
+        if not allowed.filter(pk=class_group.pk).exists():
+            raise PermissionDenied
+        return class_group
+    if request.user.role == 'school_admin' and class_group.school_id == request.user.school_id:
+        return class_group
+    raise PermissionDenied
+
+
+@login_required
+def my_class_view(request):
+    if request.user.role == 'teacher':
+        classes = list(teacher_classes(request.user))
+        selected = None
+        if request.GET.get('class'):
+            selected = _teacher_class_or_404(request, request.GET['class'])
+        elif classes:
+            selected = classes[0]
+        assignments = request.user.teacher_assignments.select_related('subject', 'class_group')
+    elif request.user.is_superuser or request.user.role == 'school_admin':
+        school = _school(request, required=False)
+        classes = list(school.classes.filter(is_archived=False)) if school else []
+        selected = None
+        if request.GET.get('class') and school:
+            selected = _teacher_class_or_404(request, request.GET['class'])
+        elif classes:
+            selected = classes[0]
+        assignments = []
+    else:
+        raise PermissionDenied
+    students = class_students(selected) if selected else []
+    subjects = request.user.teacher_assignments.select_related('subject').values_list('subject__name', flat=True) if request.user.role == 'teacher' else []
+    return render(request, 'schools/my_class.html', {
+        'classes': classes, 'selected_class': selected, 'students': students,
+        'assignments': assignments, 'add_form': AddStudentForm(),
+        'teacher_subjects': ', '.join(sorted(set(subjects))),
+    })
+
+
+@login_required
+@require_POST
+def my_class_add_student(request):
+    class_group = _teacher_class_or_404(request, request.POST.get('class_group'))
+    form = AddStudentForm(request.POST)
+    if not form.is_valid():
+        for errors in form.errors.values():
+            for error in errors:
+                messages.error(request, error)
+        return redirect(f'/sinfim/?class={class_group.pk}')
+    from apps.accounts.services import create_user_with_password
+    student, password = create_user_with_password(
+        username=form.cleaned_data['username'] or None,
+        first_name=form.cleaned_data['first_name'],
+        last_name=form.cleaned_data['last_name'],
+        email=form.cleaned_data['email'], role='student', school=class_group.school,
+    )
+    Enrollment.objects.update_or_create(
+        student=student, academic_year=class_group.academic_year,
+        defaults={'class_group': class_group, 'is_active': True},
+    )
+    record_audit(request, 'class.student_added', student, f'Sinfga qo‘lda qo‘shildi: {class_group.name}')
+    request.session[f'generated_password_{student.pk}'] = password
+    messages.success(request, f'{student.display_name} sinfga qo‘shildi (@{student.username}).')
+    return redirect(f'/sinfim/?class={class_group.pk}')
+
+
+@login_required
+@require_POST
+def my_class_import(request):
+    class_group = _teacher_class_or_404(request, request.POST.get('class_group'))
+    uploaded = request.FILES.get('file')
+    created = []
+    errors = []
+    if uploaded is None:
+        errors.append('Fayl tanlanmagan.')
+    else:
+        rows, errors = parse_student_rows(uploaded)
+        from apps.accounts.models import User as AccountUser
+        from apps.accounts.services import create_user_with_password
+        for row in rows:
+            username = row['username'] or None
+            if username and AccountUser.objects.filter(username__iexact=username).exists():
+                errors.append(f"{row['first_name']}: login {username} band.")
+                continue
+            student, password = create_user_with_password(
+                username=username, first_name=row['first_name'], last_name=row['last_name'],
+                email=row['email'], role='student', school=class_group.school,
+            )
+            Enrollment.objects.update_or_create(
+                student=student, academic_year=class_group.academic_year,
+                defaults={'class_group': class_group, 'is_active': True},
+            )
+            created.append((student, password))
+        if created:
+            record_audit(request, 'class.students_imported', class_group,
+                         f'{len(created)} o‘quvchi import qilindi ({class_group.name})')
+    return render(request, 'schools/my_class_import_result.html', {
+        'class_group': class_group, 'created': created, 'errors': errors,
+        'students': class_students(class_group),
+    })
+
+
+def _visible_student_for_teacher(request, student_id):
+    student = get_object_or_404(User, pk=student_id, role='student')
+    if request.user.is_superuser:
+        return student
+    if student.school_id != request.user.school_id:
+        raise PermissionDenied
+    if request.user.role == 'school_admin':
+        return student
+    if request.user.role == 'teacher':
+        in_my_class = student.enrollments.filter(
+            is_active=True, class_group__in=teacher_classes(request.user)).exists()
+        in_my_subjects = student.exam_attempts.filter(
+            exam__school=student.school,
+            exam__subject__in=request.user.teacher_assignments.values_list('subject_id', flat=True),
+        ).exists()
+        if in_my_class or in_my_subjects:
+            return student
+        raise PermissionDenied
+    if request.user.pk == student.pk:
+        return student
+    raise PermissionDenied
+
+
+@login_required
+def my_class_student_view(request, student_id):
+    student = _visible_student_for_teacher(request, student_id)
+    attempts = student.exam_attempts.select_related('exam', 'exam__subject', 'exam__class_group').filter(
+        exam__school=student.school).order_by('-submitted_at')
+    if request.user.role == 'teacher':
+        subject_ids = request.user.teacher_assignments.values_list('subject_id', flat=True)
+        class_ids = teacher_classes(request.user).values_list('pk', flat=True)
+        attempts = attempts.filter(exam__subject_id__in=subject_ids) | attempts.filter(exam__class_group_id__in=class_ids)
+        attempts = attempts.distinct()
+    enrollments = student.enrollments.select_related('class_group', 'academic_year')
+    return render(request, 'schools/my_class_student.html', {
+        'student': student, 'attempts': attempts[:100], 'enrollments': enrollments,
+    })
+
+
+@login_required
+def my_class_attempt_view(request, student_id, attempt_id):
+    student = _visible_student_for_teacher(request, student_id)
+    attempt = get_object_or_404(
+        ExamAttempt.objects.select_related('exam', 'exam__subject', 'exam__class_group'),
+        pk=attempt_id, student=student, exam__school=student.school,
+    )
+    if request.user.role == 'teacher':
+        subject_ids = request.user.teacher_assignments.values_list('subject_id', flat=True)
+        class_ids = teacher_classes(request.user).values_list('pk', flat=True)
+        if attempt.exam.subject_id not in subject_ids and attempt.exam.class_group_id not in class_ids:
+            raise PermissionDenied
+    breakdown = student_attempt_breakdown(attempt)
+    return render(request, 'schools/student_attempt.html', {
+        'student': student, 'attempt': attempt, 'breakdown': breakdown,
+        'wrong_count': sum(1 for row in breakdown if not row['is_correct']),
+    })
+
+
+@login_required
+def class_report_xlsx_view(request):
+    class_group = _teacher_class_or_404(request, request.GET.get('class'))
+    from apps.reports.services import export_class_xlsx
+    return export_class_xlsx(class_group)
+
+
+@login_required
+def class_report_pdf_view(request):
+    class_group = _teacher_class_or_404(request, request.GET.get('class'))
+    from apps.reports.services import export_class_pdf
+    return export_class_pdf(class_group)

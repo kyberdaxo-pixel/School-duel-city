@@ -1,6 +1,7 @@
 def platform_context(request):
     user = getattr(request, 'user', None)
     school = getattr(user, 'school', None) if user and user.is_authenticated else None
+    pending_count = 0
     if user and user.is_authenticated and user.is_superuser:
         school_id = request.GET.get('school')
         if school_id:
@@ -8,8 +9,15 @@ def platform_context(request):
             school = School.objects.filter(pk=school_id).first()
         elif request.path in ('/', '/dashboard/'):
             school = None
+        from apps.accounts.models import ProfileChangeRequest
+        pending_count = ProfileChangeRequest.objects.filter(status='pending').count()
+    elif user and getattr(user, 'is_authenticated', False) and user.role == 'school_admin' and user.school_id:
+        from apps.accounts.models import ProfileChangeRequest
+        pending_count = ProfileChangeRequest.objects.filter(
+            status='pending', school=user.school).count()
     return {
         'current_school': school,
         'platform_name': 'School Duel City',
         'developer_name': 'Xalilulloh',
+        'pending_change_requests': pending_count,
     }

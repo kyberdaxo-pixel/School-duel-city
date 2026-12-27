@@ -123,3 +123,92 @@ def export_pdf(exam, rows=None):
     response = HttpResponse(output.getvalue(), content_type='application/pdf')
     response['Content-Disposition'] = f'attachment; filename="exam_{exam.id}_bayonnoma.pdf"'
     return response
+
+
+def class_report_rows(class_group):
+    from apps.schools.services import class_report_data
+    return class_report_data(class_group)
+
+
+def export_class_xlsx(class_group):
+    from openpyxl.chart import BarChart, Reference
+    rows = class_report_rows(class_group)
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = 'Sinf hisoboti'
+    sheet.append([f"Sinf hisoboti · {class_group.name} · {class_group.school.name}"])
+    sheet.append(['O‘quvchi', 'Login', 'Imtihonlar soni', 'O‘rtacha (%)', 'Eng yaxshi (%)'])
+    for row in rows:
+        sheet.append([row['student'].display_name, row['student'].username, row['attempts'],
+                      row['average'], row['best']])
+    if rows:
+        chart = BarChart()
+        chart.type = 'col'
+        chart.title = f"{class_group.name} — o‘quvchilar o‘rtacha natijasi (%)"
+        chart.y_axis.title = 'Foiz'
+        chart.x_axis.title = 'O‘quvchi'
+        chart.height = 9
+        chart.width = 18
+        data = Reference(sheet, min_col=4, min_row=2, max_row=2 + len(rows))
+        cats = Reference(sheet, min_col=1, min_row=3, max_row=2 + len(rows))
+        chart.add_data(data, titles_from_data=True)
+        chart.set_categories(cats)
+        chart.shape = 4
+        sheet.add_chart(chart, 'A' + str(4 + len(rows)))
+    summary = workbook.create_sheet('Xulosa')
+    average = round(sum(r['average'] for r in rows) / len(rows), 1) if rows else 0
+    summary.append(['Sinf', class_group.name])
+    summary.append(['Maktab', class_group.school.name])
+    summary.append(['O‘quvchilar', len(rows)])
+    summary.append(['Sinf o‘rtacha (%)', average])
+    for ws in workbook.worksheets:
+        ws.sheet_properties.pageSetUpPr.fitToPage = True
+    output = BytesIO()
+    workbook.save(output)
+    response = HttpResponse(output.getvalue(), content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    response['Content-Disposition'] = f'attachment; filename="class_{class_group.id}_report.xlsx"'
+    return response
+
+
+def export_class_pdf(class_group):
+    from reportlab.graphics.shapes import Drawing, Rect, String
+    from reportlab.lib.units import mm
+    rows = class_report_rows(class_group)
+    output = BytesIO()
+    font = _pdf_font()
+    doc = SimpleDocTemplate(output, pagesize=A4, rightMargin=18 * mm, leftMargin=18 * mm, topMargin=18 * mm, bottomMargin=18 * mm)
+    styles = getSampleStyleSheet()
+    styles['Title'].fontName = font
+    styles['Normal'].fontName = font
+    styles['Heading2'].fontName = font
+    story = [Paragraph(class_group.school.display_name, styles['Title']),
+             Paragraph(f'Sinf hisoboti · {class_group.name}', styles['Heading2']), Spacer(1, 4 * mm)]
+    # Diagram: horizontal bars of each student's average percentage.
+    if rows:
+        width = 170 * mm
+        bar_height = 6 * mm
+        drawing = Drawing(width, max(len(rows) * (bar_height + 3 * mm), 20 * mm))
+        y = drawing.height
+        for row in rows:
+            y -= bar_height + 3 * mm
+            name = (row['student'].display_name or '')[:28]
+            drawing.add(String(0, y + 1.5 * mm, name, fontName=font, fontSize=8))
+            drawing.add(Rect(52 * mm, y, width * 0.62, bar_height, fillColor=colors.Color(0.93, 0.11, 0.17), strokeColor=None))
+            drawing.add(Rect(52 * mm, y, width * 0.62 * row['average'] / 100.0, bar_height, fillColor=colors.HexColor('#11111B'), strokeColor=None))
+            drawing.add(String(52 * mm + width * 0.62 + 3 * mm, y + 1.5 * mm, f"{row['average']}%", fontName=font, fontSize=8))
+        story.append(drawing)
+        story.append(Spacer(1, 6 * mm))
+    data = [['O‘quvchi', 'Imtihonlar', 'O‘rtacha (%)', 'Eng yaxshi (%)']]
+    for row in rows:
+        data.append([row['student'].display_name, str(row['attempts']), f"{row['average']}%", f"{row['best']}%"])
+    table = Table(data, repeatRows=1)
+    table.setStyle(TableStyle([
+        ('FONTNAME', (0, 0), (-1, -1), font), ('FONTSIZE', (0, 0), (-1, -1), 9),
+        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#EF1D2B')), ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+        ('GRID', (0, 0), (-1, -1), 0.25, colors.HexColor('#D9D9D9')), ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+    ]))
+    story.append(table)
+    doc.build(story)
+    response = HttpResponse(output.getvalue(), content_type='application/pdf')
+    response['Content-Disposition'] = f'attachment; filename="class_{class_group.id}_report.pdf"'
+    return response

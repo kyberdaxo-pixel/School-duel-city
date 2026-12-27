@@ -24,12 +24,14 @@ from django.views.decorators.http import require_POST
 from apps.core.decorators import role_required
 from apps.core.services import client_ip, record_audit
 from .forms import (
-    ProfileForm, PlatformPasswordChangeForm, UserCreateForm, UserImportForm,
+    ProfileForm, ProfileChangeRequestForm, PlatformPasswordChangeForm, UserCreateForm,
+    UserEditForm, UserImportForm,
     TwoFactorForm, PasswordResetRequestForm, PasswordResetConfirmForm,
     InvitationCreateForm, InvitationRegisterForm,
 )
-from .models import User, LoginSession, PasswordResetToken, InvitationCode
+from .models import ProfileChangeRequest, User, LoginSession, PasswordResetToken, InvitationCode
 from .rbac import can_manage_user, roles_for_actor, SCHOOL_MANAGED_ROLES, ALL_ASSIGNABLE_ROLES
+from .services import apply_change_request, current_class_and_subjects, reject_change_request
 
 
 def _start_session(request, user):
@@ -101,8 +103,33 @@ def logout_view(request):
 def profile_view(request):
     profile_form = ProfileForm(instance=request.user)
     password_form = PlatformPasswordChangeForm(request.user)
+    change_form = None
+    my_change_requests = request.user.change_requests.select_related('requested_class', 'reviewed_by')[:10]
+    if request.user.school_id and request.user.role in ('teacher', 'student'):
+        change_form = ProfileChangeRequestForm(user=request.user)
     if request.method == 'POST':
-        if request.POST.get('form_type') == 'password':
+        if request.POST.get('form_type') == 'change_request':
+            if change_form is None:
+                messages.error(request, 'Bu rol uchun sinf/fan so‘rovi mavjud emas.')
+                return redirect('profile')
+            change_form = ProfileChangeRequestForm(request.POST, user=request.user)
+            if change_form.is_valid():
+                requested_class = change_form.cleaned_data.get('class_group')
+                requested_subjects = list(change_form.cleaned_data.get('subjects') or [])
+                change_request = ProfileChangeRequest.objects.create(
+                    user=request.user, school=request.user.school,
+                    change_class=requested_class is not None,
+                    change_subjects=bool(requested_subjects) if request.user.role == 'teacher' else False,
+                    requested_class=requested_class,
+                    reason=change_form.cleaned_data.get('reason', ''),
+                )
+                if change_request.change_subjects:
+                    change_request.requested_subjects.set(requested_subjects)
+                record_audit(request, 'account.change_requested', change_request,
+                             f"Sinf/fan o‘zgarishi so‘raldi: {current_class_and_subjects(request.user)}")
+                messages.success(request, 'So‘rov yuborildi. Admin yoki direktorlardan biri tasdiqlasa, o‘zgarish qo‘llanadi.')
+                return redirect('profile')
+        elif request.POST.get('form_type') == 'password':
             password_form = PlatformPasswordChangeForm(request.user, request.POST)
             if password_form.is_valid():
                 user = password_form.save()
@@ -117,12 +144,13 @@ def profile_view(request):
                 return redirect('profile')
         else:
             profile_form = ProfileForm(request.POST, request.FILES, instance=request.user)
+            # (class/subject changes go through an approved request below)
             if profile_form.is_valid():
                 profile_form.save()
                 messages.success(request, 'Profil ma’lumotlari saqlandi.')
                 record_audit(request, 'account.profile_updated', request.user, 'Profil tahrirlandi')
                 return redirect('profile')
-    return render(request, 'accounts/profile.html', {'profile_form': profile_form, 'password_form': password_form})
+    return render(request, 'accounts/profile.html', {'profile_form': profile_form, 'password_form': password_form, 'change_form': change_form, 'my_change_requests': my_change_requests})
 
 
 @login_required
@@ -172,21 +200,135 @@ def users_view(request):
     role = request.GET.get('role')
     if role:
         users = users.filter(role=role)
-    return render(request, 'accounts/users.html', {'users': users[:200], 'roles': User.Role.choices, 'query': query, 'selected_role': role})
+    selected_school = request.GET.get('school') or ''
+    if request.user.is_superuser and selected_school:
+        users = users.filter(school_id=selected_school)
+    from apps.schools.models import School
+    schools = School.objects.all() if request.user.is_superuser else School.objects.none()
+    return render(request, 'accounts/users.html', {'users': users[:300], 'roles': User.Role.choices, 'query': query, 'selected_role': role, 'schools': schools, 'selected_school': selected_school})
 
 
 @role_required('superadmin', 'school_admin')
 def user_create_view(request):
-    form = UserCreateForm(request.POST or None, actor=request.user)
+    from apps.schools.models import School
+    school = None
+    if request.GET.get('school'):
+        school = get_object_or_404(School, pk=request.GET['school'])
+        if not request.user.is_superuser and school.pk != request.user.school_id:
+            raise PermissionDenied
+    elif not request.user.is_superuser:
+        school = request.user.school
+    form = UserCreateForm(request.POST or None, actor=request.user, school=school)
     if request.method == 'POST' and form.is_valid():
         user = form.save()
         if not request.user.is_superuser:
             user.school = request.user.school
             user.save(update_fields=['school'])
+            # Re-run links against the forced school.
+            form.save_teacher_student_links(user)
         record_audit(request, 'user.created', user, f'Foydalanuvchi yaratildi: {user.username}')
-        messages.success(request, f'{user.username} yaratildi. Parolni unga bering.')
-        return redirect('users')
-    return render(request, 'accounts/user_form.html', {'form': form, 'title': 'Yangi foydalanuvchi'})
+        # One-time display of the auto-generated password on the user page.
+        request.session[f'generated_password_{user.pk}'] = getattr(form, 'generated_password', '')
+        messages.success(request, f'{user.username} yaratildi. Login va parol kartasini oching.')
+        return redirect('user_detail', user_id=user.pk)
+    return render(request, 'accounts/user_form.html', {'form': form, 'title': 'Yangi foydalanuvchi', 'school': school})
+
+
+@role_required('superadmin', 'school_admin')
+def user_detail_view(request, user_id):
+    """Clicking a user opens their card: login/passwords, role editing, links."""
+    user = get_object_or_404(User.objects.select_related('school'), pk=user_id)
+    if not can_manage_user(request.user, user) and user.pk != request.user.pk:
+        # A superadmin manages everyone; a director only their own school.
+        if not request.user.is_superuser:
+            raise PermissionDenied
+    generated_password = request.session.pop(f'generated_password_{user.pk}', '')
+    edit_form = UserEditForm(instance=user, actor=request.user)
+    if request.method == 'POST':
+        edit_form = UserEditForm(request.POST, instance=user, actor=request.user)
+        if edit_form.is_valid():
+            target = edit_form.save()
+            if not request.user.is_superuser:
+                target.school = request.user.school
+                target.save(update_fields=['school'])
+            if target.role == 'teacher':
+                from apps.schools.models import TeacherAssignment
+                class_group = edit_form.cleaned_data.get('class_group')
+                subjects = list(edit_form.cleaned_data.get('subjects') or [])
+                if subjects:
+                    TeacherAssignment.objects.filter(teacher=target).exclude(subject__in=subjects).delete()
+                    for subject in subjects:
+                        TeacherAssignment.objects.get_or_create(
+                            teacher=target, subject=subject,
+                            defaults={'class_group': class_group},
+                        )
+                    if class_group is not None:
+                        TeacherAssignment.objects.filter(teacher=target, subject__in=subjects).update(class_group=class_group)
+            elif target.role == 'student':
+                class_group = edit_form.cleaned_data.get('class_group')
+                if class_group is not None and target.school_id == class_group.school_id:
+                    from apps.schools.models import Enrollment
+                    Enrollment.objects.update_or_create(
+                        student=target, academic_year=class_group.academic_year,
+                        defaults={'class_group': class_group, 'is_active': True},
+                    )
+            record_audit(request, 'user.edited', target, f'Foydalanuvchi tahrirlandi: {target.username} ({target.get_role_display()})')
+            messages.success(request, 'Foydalanuvchi saqlandi.')
+            return redirect('user_detail', user_id=target.pk)
+    assignments = user.teacher_assignments.select_related('subject', 'class_group') if user.role == 'teacher' else []
+    enrollments = user.enrollments.select_related('class_group', 'academic_year') if user.role == 'student' else []
+    recent_attempts = user.exam_attempts.select_related('exam')[:10] if user.role == 'student' else []
+    return render(request, 'accounts/user_detail.html', {
+        'target_user': user, 'edit_form': edit_form,
+        'generated_password': generated_password,
+        'assignments': assignments, 'enrollments': enrollments,
+        'recent_attempts': recent_attempts,
+    })
+
+
+@role_required('superadmin', 'school_admin')
+def change_requests_view(request):
+    """Admin and directors review class/subject change requests.
+
+    Approval by either the superadmin or the school director applies the
+    change immediately.
+    """
+    requests_qs = ProfileChangeRequest.objects.select_related('user', 'school', 'requested_class', 'reviewed_by').prefetch_related('requested_subjects')
+    if not request.user.is_superuser:
+        requests_qs = requests_qs.filter(school=request.user.school)
+    status = request.GET.get('status')
+    if status:
+        requests_qs = requests_qs.filter(status=status)
+    return render(request, 'accounts/change_requests.html', {
+        'change_requests': requests_qs[:200], 'selected_status': status,
+        'statuses': ProfileChangeRequest.Status.choices,
+    })
+
+
+@role_required('superadmin', 'school_admin')
+@require_POST
+def change_request_review(request, request_id):
+    change_request = get_object_or_404(ProfileChangeRequest, pk=request_id)
+    if not change_request.can_be_reviewed_by(request.user):
+        raise PermissionDenied
+    decision = request.POST.get('decision')
+    if decision == 'approve':
+        if apply_change_request(change_request, request.user):
+            record_audit(request, 'account.change_approved', change_request,
+                         f'Sinf/fan o‘zgarishi tasdiqlandi: {change_request.user.username}')
+            messages.success(request, 'Tasdiqlandi — o‘zgarish qo‘llandi.')
+        else:
+            messages.info(request, 'Bu so‘rov allaqachon ko‘rib chiqilgan.')
+    elif decision == 'reject':
+        if reject_change_request(change_request, request.user):
+            record_audit(request, 'account.change_rejected', change_request,
+                         f'Sinf/fan so‘rovi rad etildi: {change_request.user.username}')
+            messages.success(request, 'So‘rov rad etildi.')
+        else:
+            messages.info(request, 'Bu so‘rov allaqachon ko‘rib chiqilgan.')
+    else:
+        messages.error(request, 'Noto‘g‘ri qaror.')
+    return redirect('change_requests')
 
 
 @role_required('superadmin', 'school_admin')
@@ -224,7 +366,8 @@ def user_reset_password(request, user_id):
     user.save(update_fields=['password', 'must_change_password', 'token_version', 'updated_at'])
     user.login_sessions.filter(revoked_at__isnull=True).update(revoked_at=timezone.now())
     record_audit(request, 'user.password_reset', user, 'Vaqtinchalik parol yaratildi')
-    return render(request, 'accounts/temporary_password.html', {'user': user, 'temporary_password': temporary_password})
+    request.session[f'generated_password_{user.pk}'] = temporary_password
+    return redirect('user_detail', user_id=user.pk)
 
 
 @role_required('superadmin', 'school_admin')

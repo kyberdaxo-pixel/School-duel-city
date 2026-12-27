@@ -1,0 +1,64 @@
+{% extends 'base.html' %}{% load ui %}
+{% block title %}{{ target_user.display_name }}{% endblock %}
+{% block page_title %}Foydalanuvchi kartasi{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h2>{{ target_user.display_name }}</h2><p>@{{ target_user.username }} · {{ target_user.get_role_display }} · {{ target_user.school.name|default:'Maktabsiz' }}</p></div><div class="heading-actions"><a class="button" href="{% url 'users' %}">Ro‘yxatga qaytish</a>{% if target_user.school %}<a class="button" href="{% url 'school_detail' target_user.school.id %}">Maktab</a>{% endif %}</div></div>
+{% if generated_password %}
+<section class="card card-padded" style="margin-bottom:18px;border-color:var(--primary)">
+  <span class="kpi-icon green">{% icon 'check' %}</span>
+  <h3 style="margin:10px 0 4px">Auto-generatsiya qilingan login va parol</h3>
+  <p class="muted small">Bu parol faqat bir marta ko‘rsatiladi — foydalanuvchiga xavfsiz yetkazib bering. U birinchi kirishda parolni almashtiradi.</p>
+  <div class="info-list" style="max-width:520px">
+    <div class="info-row"><span>Login</span><strong>{{ target_user.username }}</strong></div>
+    <div class="info-row"><span>Vaqtinchalik parol</span><strong class="text-primary">{{ generated_password }}</strong></div>
+  </div>
+</section>
+{% endif %}
+<div class="grid grid-main">
+  <section class="card">
+    <div class="card-header"><div><h3>Ma’lumotlar va rolni tahrirlash</h3><p>Admin paneldan rol, maktab va holatni o‘zgartirish mumkin</p></div></div>
+    <div class="card-body">
+      <form method="post">
+        {% csrf_token %}
+        <div class="form-grid">{% include 'core/form_fields.html' with form=edit_form %}</div>
+        <div class="auth-note">{% icon 'alert' %}<span>Rol <strong>Ustoz</strong> bo‘lsa fanlar va ixtiyoriy sinf bo‘limi ochiladi. Sinf biriktirilmasa xato bermaydi.</span></div>
+        <div class="form-actions"><button class="button button-primary" type="submit">Saqlash</button></div>
+      </form>
+    </div>
+  </section>
+  <div class="stack">
+    <section class="card card-padded">
+      <h3 style="margin-top:0">Bog‘lanishlar</h3>
+      <div class="info-list">
+        <div class="info-row"><span>Rol</span><strong>{{ target_user.get_role_display }}</strong></div>
+        <div class="info-row"><span>Maktab</span><strong>{{ target_user.school.name|default:'—' }}</strong></div>
+        <div class="info-row"><span>Holat</span><strong>{% if target_user.is_active %}Faol{% else %}Bloklangan{% endif %}</strong></div>
+        <div class="info-row"><span>Parolni almashtirishi kerak</span><strong>{% if target_user.must_change_password %}Ha{% else %}Yo‘q{% endif %}</strong></div>
+        <div class="info-row"><span>Telegram chat ID</span><strong>{{ target_user.telegram_chat_id|default:'—' }}</strong></div>
+      </div>
+      {% if assignments %}
+      <h4>Ustoz biriktiruvlari</h4>
+      <div class="info-list">{% for a in assignments %}<div class="info-row"><span>{{ a.subject.name }}</span><strong>{{ a.class_group.name|default:'Sinf biriktirilmagan' }}</strong></div>{% endfor %}</div>
+      {% endif %}
+      {% if enrollments %}
+      <h4>Sinf biriktiruvi</h4>
+      <div class="info-list">{% for e in enrollments %}<div class="info-row"><span>{{ e.academic_year.name }}</span><strong>{{ e.class_group.name }}{% if not e.is_active %} (arxiv){% endif %}</strong></div>{% endfor %}</div>
+      {% endif %}
+    </section>
+    <section class="card card-padded">
+      <h3 style="margin-top:0">Amallar</h3>
+      <div class="stack" style="gap:10px">
+        <form method="post" action="{% url 'user_reset_password' target_user.id %}" data-confirm="Yangi avtomatik parol yaratilsinmi?">{% csrf_token %}<button class="button button-block" type="submit">{% icon 'lock' %} Yangi parol generatsiya qilish</button></form>
+        <form method="post" action="{% url 'user_toggle' target_user.id %}" data-confirm="Akkaunt holatini o‘zgartirmoqchimisiz?">{% csrf_token %}<button class="button button-block {% if target_user.is_active %}button-danger{% endif %}" type="submit">{% if target_user.is_active %}Akkauntni bloklash{% else %}Akkauntni ochish{% endif %}</button></form>
+        <a class="button button-block" href="{% url 'audit' %}?action=user">{% icon 'shield' %} Bu foydalanuvchi loglari</a>
+      </div>
+    </section>
+    {% if recent_attempts %}
+    <section class="card card-padded">
+      <h3 style="margin-top:0">So‘nggi natijalar</h3>
+      <div class="info-list">{% for attempt in recent_attempts %}<a class="info-row" href="{% url 'my_class_attempt' target_user.id attempt.id %}" style="text-decoration:none"><span>{{ attempt.exam.title }}</span><strong class="text-primary">{{ attempt.percentage }}%</strong></a>{% endfor %}</div>
+    </section>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
