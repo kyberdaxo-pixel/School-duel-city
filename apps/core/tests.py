@@ -2,6 +2,32 @@ from django.contrib.auth.models import AnonymousUser
 from django.test import RequestFactory, TestCase, override_settings
 
 from .middleware import PreviewExceptionMiddleware
+from apps.accounts.models import User
+from apps.schools.models import School
+
+
+class PublicHomeTests(TestCase):
+    def test_home_has_public_data_and_login_button(self):
+        school = School.objects.create(name='Public Demo School', code='PUBLIC-DEMO')
+        response = self.client.get('/')
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        self.assertIn(school.name, content)
+        self.assertIn('class="public-topbar"', content)
+        self.assertIn('class="public-nav"', content)
+        self.assertIn('href="/login/"', content)
+        self.assertIn('Kirish', content)
+        self.assertNotIn('name="username"', content)
+
+    def test_authenticated_user_is_redirected_to_dashboard(self):
+        school = School.objects.create(name='Home User School', code='HOME-USER')
+        user = User.objects.create_user(
+            username='home_user', password='Test12345!', role='student', school=school,
+        )
+        self.client.force_login(user)
+        response = self.client.get('/')
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response['Location'], '/dashboard/')
 
 
 class BrandedErrorTests(TestCase):

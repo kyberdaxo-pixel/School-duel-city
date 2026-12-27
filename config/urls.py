@@ -10,14 +10,14 @@ from apps.duels import views as duel_views
 from apps.reports import views as report_views
 from apps.billing import views as billing_views
 from apps.audit import views as audit_views
-from apps.core.views import health_view, not_found_view, server_error_view
+from apps.core.views import health_view, home_view, not_found_view, server_error_view
 
 handler404 = 'apps.core.views.not_found_view'
 handler500 = 'apps.core.views.server_error_view'
 
 urlpatterns = [
     path('admin/', admin.site.urls),
-    path('', account_views.login_view, name='home'),
+    path('', home_view, name='home'),
     path('login/', account_views.login_view, name='login'),
     path('logout/', account_views.logout_view, name='logout'),
     path('2fa/login/', account_views.two_factor_login, name='two_factor_login'),

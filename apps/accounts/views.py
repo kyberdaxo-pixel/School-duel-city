@@ -56,6 +56,7 @@ def login_view(request):
             return redirect('two_factor_login')
         _start_session(request, user)
         record_audit(request, 'auth.login', user, f'{user.username} tizimga kirdi')
+        messages.success(request, f'{user.get_role_display()} roli bilan tizimga kirdingiz.')
         if user.must_change_password:
             messages.info(request, 'Xavfsizlik uchun birinchi kirishda parolni almashtiring.')
             return redirect('profile')
@@ -78,6 +79,7 @@ def two_factor_login(request):
             request.session.pop('pending_2fa_version', None)
             _start_session(request, user)
             record_audit(request, 'auth.login_2fa', user, 'Ikki faktorli kirish muvaffaqiyatli')
+            messages.success(request, f'{user.get_role_display()} roli bilan tizimga kirdingiz.')
             if user.must_change_password:
                 return redirect('profile')
             return redirect('dashboard')

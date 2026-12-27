@@ -65,6 +65,7 @@
           <span class="save-state"><i></i> Ma’lumotlar himoyalangan</span>
           <button class="icon-button theme-toggle" data-theme-toggle aria-label="Temani almashtirish">{% icon 'moon' class_name='moon-icon' %}{% icon 'sun' class_name='sun-icon' %}</button>
           <a class="icon-button notification-button" href="{% if user.is_superuser or user.role == 'school_admin' or user.role == 'moderator' or user.role == 'support_agent' or user.role == 'finance_admin' %}{% url 'audit' %}{% else %}{% url 'sessions' %}{% endif %}" aria-label="Bildirishnomalar va sessiyalar">{% icon 'bell' %}<span></span></a>
+          <span class="role-badge" title="Foydalanuvchi roli">{{ user.get_role_display }}</span>
           <a class="topbar-avatar" href="{% url 'profile' %}">{{ user.display_name|initials }}</a>
         </div>
       </header>
@@ -76,6 +77,18 @@
     </main>
   </div>
 {% else %}
+  {% block public_header %}
+  <header class="public-topbar">
+    <a class="public-brand" href="{% url 'home' %}" aria-label="School Duel City bosh sahifasi">
+      <span class="brand-mark"><span></span><span></span><span></span></span>
+      <span class="brand-copy"><strong>School</strong><em>Duel City</em></span>
+    </a>
+    <nav class="public-nav" aria-label="Ochiq navigatsiya">
+      <a class="public-nav-link" href="{% url 'home' %}#platform">Platforma</a>
+      <a class="button button-primary" href="{% url 'login' %}">Kirish {% icon 'arrow' %}</a>
+    </nav>
+  </header>
+  {% endblock %}
   {% block public_content %}{% endblock %}
   <footer class="public-footer"><span>School Duel City · Ta’limni birga yuksaltiramiz</span><span><strong>Developed by Xalilulloh</strong></span></footer>
 {% endif %}
