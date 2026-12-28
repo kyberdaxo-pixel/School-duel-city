@@ -299,6 +299,23 @@ def cron_tick():
     except Exception as exc:
         logger.warning('Student results failed: %s', exc)
         summary['students'] = 0
+    # Monthly cleanup: remind everyone, then delete 30+ day old exams.
+    try:
+        from datetime import timedelta
+        from apps.exams.cleanup import CLEANUP_INTERVAL_DAYS, old_exams_qs, run_monthly_cleanup
+        due = (
+            st.last_cleanup_at is None
+            or timezone.now() - st.last_cleanup_at >= timedelta(days=CLEANUP_INTERVAL_DAYS)
+        )
+        if due and old_exams_qs().exists():
+            stats = run_monthly_cleanup(send_reminders=True)
+            TelegramBotSettings.objects.filter(pk=st.pk).update(last_cleanup_at=timezone.now())
+            summary['cleanup'] = stats
+        else:
+            summary['cleanup'] = {'skipped': True}
+    except Exception as exc:
+        logger.warning('Monthly cleanup failed: %s', exc)
+        summary['cleanup'] = {'error': str(exc)}
     return summary
 
 
@@ -314,6 +331,9 @@ HELP_TEXT = (
     '/natija — natijalar\n'
     '/platforma — superadmin: platforma skaneri\n'
     '/sozlamalar — superadmin: bot sozlamalari\n'
+    '/imtihonlar — so‘nggi imtihonlar ro‘yxati\n'
+    '/savollar — savollar banki va PDF yuklash havolasi\n'
+    '/tozalash — superadmin: eski imtihonlarni o‘chirish (PDF eslatma bilan)\n'
     '/logout — botdan chiqish\n'
     '/help — yordam'
 )
@@ -358,10 +378,13 @@ def role_keyboard(user):
     if user.is_superuser or user.role == 'superadmin':
         rows.append([_btn('📊 Platforma hisoboti', 'report:admin')])
         rows.append([_btn('🔄 Hozir skanerlash', 'scan:now'), _btn('⚙️ Sozlamalar', 'settings:open')])
+        rows.append([_btn('📚 Savollar banki (PDF)', 'bank:info'), _btn('🧹 Tozalash', 'cleanup:run')])
     elif user.role == 'school_admin':
         rows.append([_btn('🏫 Maktabim hisoboti', 'report:school')])
+        rows.append([_btn('📚 Savollar banki (PDF)', 'bank:info')])
     elif user.role == 'teacher':
         rows.append([_btn('👨‍🏫 Sinfim hisoboti', 'report:class')])
+        rows.append([_btn('📚 Savollar banki (PDF)', 'bank:info')])
     elif user.role == 'student':
         rows.append([_btn('🎓 Mening natijalarim', 'report:my')])
         rows.append([_btn('🏆 Mening reytingim', 'report:my')])
@@ -380,7 +403,7 @@ def welcome_text(user):
     return (
         f"{ROLE_EMOJI.get(user.role, '👤')} <b>{esc(user.display_name)}</b> — {esc(user.get_role_display())}{school_line}\n\n"
         'Xush kelibsiz! 🎉\nKerakli bo‘limni menyudan tanlang 👇\n\n'
-        '⚡ Tezkor buyruqlar: /hisobot · /menyu · /help'
+        '⚡ Tezkor buyruqlar: /hisobot · /imtihonlar · /savollar · /menyu · /help'
     )
 
 
@@ -574,6 +597,78 @@ def _edit_or_send(chat_id, message_id, text, reply_markup=None):
     client.send_message(chat_id, text, reply_markup=reply_markup)
 
 
+def _exams_scope(user):
+    from apps.exams.models import Exam
+    exams = Exam.objects.select_related('school', 'subject').order_by('-created_at')
+    if not (user.is_superuser or user.role == 'superadmin'):
+        exams = exams.filter(school=user.school)
+    if user.role in ('student', 'parent'):
+        exams = exams.filter(status__in=[Exam.Status.PUBLISHED, Exam.Status.LOCKED])
+    return exams
+
+
+def exams_list_text(user, limit=8):
+    exams = list(_exams_scope(user)[:limit])
+    if not exams:
+        return '📝 <b>Imtihonlar</b>\n\nHozircha imtihonlar topilmadi.'
+    status_emoji = {'draft': '📝', 'review': '🔍', 'published': '✅', 'locked': '🔒'}
+    lines = ['📝 <b>So‘nggi imtihonlar</b>\n']
+    for exam in exams:
+        school_line = f' · {esc(exam.school.name)}' if exam.school else ''
+        when = exam.starts_at.strftime('%d.%m %H:%M') if exam.starts_at else ''
+        lines.append(
+            f"{status_emoji.get(exam.status, '•')} <b>{esc(exam.title)}</b> — {esc(exam.subject.name if exam.subject else '')}"
+            f"{school_line}\n   🕐 {when} · ❓ {exam.questions.count()} ta savol · {esc(exam.get_status_display())}"
+        )
+    lines.append('\nTo‘liq ro‘yxat saytda: /exams')
+    return '\n'.join(lines)
+
+
+def bank_info_text(user):
+    from apps.exams.cleanup import RETENTION_DAYS, bank_pdf_url, old_exams_qs
+    from apps.exams.models import Question
+    exams = _exams_scope(user)
+    exam_ids = list(exams.values_list('pk', flat=True))
+    total_questions = Question.objects.filter(exam_id__in=exam_ids).count()
+    old = old_exams_qs()
+    if not (user.is_superuser or user.role == 'superadmin'):
+        old = old.filter(school=user.school)
+    old_count = old.count()
+    text = (
+        '📚 <b>Savollar banki</b>\n\n'
+        f'📝 Imtihonlar: <b>{exams.count()} ta</b>\n'
+        f'❓ Savollar: <b>{total_questions} ta</b>\n'
+    )
+    if old_count:
+        text += f'🧹 {RETENTION_DAYS} kundan eski: <b>{old_count} ta</b> imtihon (tez orada o‘chiriladi — avval PDF yuklab oling!)\n'
+    text += (
+        '\n📄 <b>1 tugma bilan barcha savollarni PDFda yuklab olish:</b>\n'
+        f"{bank_pdf_url()}\n\n"
+        '<i>PDFda savollar variantlar va javoblar kaliti bilan birga keladi.</i>'
+    )
+    return text
+
+
+def run_cleanup_now():
+    """Superadmin manual cleanup: reminders + delete; returns stats."""
+    from apps.exams.cleanup import run_monthly_cleanup
+    from .models import TelegramBotSettings
+    stats = run_monthly_cleanup(send_reminders=True)
+    TelegramBotSettings.objects.filter(pk=1).update(last_cleanup_at=timezone.now())
+    return stats
+
+
+def cleanup_result_text(stats):
+    if not stats.get('deleted'):
+        return '🧹 <b>Tozalash:</b> o‘chiriladigan eski imtihonlar topilmadi (30 kundan eski imtihon yo‘q).'
+    return (
+        '🧹 <b>Tozalash bajarildi</b>\n\n'
+        f"🗑 O‘chirildi: <b>{stats['exams']} ta</b> imtihon ({stats['questions']} ta savol)\n"
+        f"📩 Eslatma yuborildi: <b>{stats['reminded']} ta</b> foydalanuvchiga (superadmin, direktorlar, ustozlar)\n"
+        'Savol banki yangilandi ✅'
+    )
+
+
 def handle_callback_query(update):
     query = (update or {}).get('callback_query') or {}
     query_id = query.get('id')
@@ -645,6 +740,22 @@ def handle_callback_query(update):
         else:
             client.answer_callback_query(query_id)
         _edit_or_send(chat_id, message_id, settings_text(st), reply_markup=settings_keyboard(st))
+        return
+    if action == 'bank':
+        client.answer_callback_query(query_id)
+        kb = {'inline_keyboard': [[_btn('⬅️ Menyuga qaytish', 'menu:main')]]}
+        if is_super:
+            kb['inline_keyboard'].append([_btn('🧹 Eski imtihonlarni tozalash', 'cleanup:run')])
+        _edit_or_send(chat_id, message_id, bank_info_text(user), reply_markup=kb)
+        return
+    if action == 'cleanup':
+        if not is_super:
+            client.answer_callback_query(query_id, '⛔️ Bu amal faqat superadmin uchun.', show_alert=True)
+            return
+        client.answer_callback_query(query_id, '🧹 Tozalanmoqda…')
+        stats = run_cleanup_now()
+        _edit_or_send(chat_id, message_id, cleanup_result_text(stats),
+                      reply_markup={'inline_keyboard': [[_btn('⬅️ Menyuga qaytish', 'menu:main')]]})
         return
     client.answer_callback_query(query_id, 'Noma’lum tugma', show_alert=True)
 
@@ -749,6 +860,25 @@ def handle_message(message):
         return
     if command == '/natija':
         _send_report(chat_id, user, _own_report_kind(user))
+        return
+    if command == '/imtihonlar':
+        client.send_message(chat_id, exams_list_text(user),
+                            reply_markup={'inline_keyboard': [[_btn('📚 Savollar banki (PDF)', 'bank:info')]]})
+        return
+    if command == '/savollar':
+        kb_rows = [[_btn('⬅️ Menyuga qaytish', 'menu:main')]]
+        if is_super:
+            kb_rows.append([_btn('🧹 Eski imtihonlarni tozalash', 'cleanup:run')])
+        client.send_message(chat_id, bank_info_text(user), reply_markup={'inline_keyboard': kb_rows})
+        return
+    if command == '/tozalash':
+        if not is_super:
+            client.send_message(chat_id, '⛔️ Bu buyruq faqat platforma superadmini uchun.')
+            return
+        client.send_message(chat_id, '🧹 Tozalanmoqda…')
+        stats = run_cleanup_now()
+        client.send_message(chat_id, cleanup_result_text(stats),
+                            reply_markup={'inline_keyboard': [[_btn('⬅️ Menyuga qaytish', 'menu:main')]]})
         return
     # Unknown command or plain text from a linked user: show the role menu.
     client.send_message(chat_id, welcome_text(user), reply_markup=role_keyboard(user))

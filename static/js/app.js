@@ -142,3 +142,67 @@
     }
   });
 })();
+
+  // ---- Platform texts modals (announcement + terms) ----
+  (function () {
+    function showModal(id) {
+      var m = document.getElementById(id);
+      if (m) { m.hidden = false; document.body.style.overflow = 'hidden'; }
+    }
+    function hideModal(m) {
+      if (m) m.hidden = true;
+      if (!document.querySelector('.modal-overlay:not([hidden])')) document.body.style.overflow = '';
+    }
+    function csrfToken() {
+      var el = document.querySelector('input[name="csrfmiddlewaretoken"]');
+      return el ? el.value : '';
+    }
+    function acknowledge(kind, modal) {
+      var token = csrfToken();
+      if (!token) { hideModal(modal); return; }
+      fetch('/platform-texts/ack/', {
+        method: 'POST', credentials: 'same-origin',
+        headers: {'X-CSRFToken': token, 'Content-Type': 'application/x-www-form-urlencoded'},
+        body: 'kind=' + encodeURIComponent(kind)
+      }).then(function () { hideModal(modal); }).catch(function () { hideModal(modal); });
+    }
+    // Auto-open: terms first (must accept), then announcement.
+    var terms = document.getElementById('termsModal');
+    var announcement = document.getElementById('announcementModal');
+    if (terms && terms.querySelector('[data-ack-modal="terms"]')) {
+      showModal('termsModal');
+    } else if (announcement) {
+      showModal('announcementModal');
+    }
+    document.querySelectorAll('[data-ack-modal]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var modal = btn.closest('.modal-overlay');
+        acknowledge(btn.getAttribute('data-ack-modal'), modal);
+        // After terms accepted, announcement (if pending) opens next.
+        if (btn.getAttribute('data-ack-modal') === 'terms' && announcement) {
+          setTimeout(function () { showModal('announcementModal'); }, 150);
+        }
+      });
+    });
+    document.querySelectorAll('[data-close-modal]').forEach(function (btn) {
+      btn.addEventListener('click', function () { hideModal(btn.closest('.modal-overlay')); });
+    });
+    document.querySelectorAll('[data-open-terms]').forEach(function (link) {
+      link.addEventListener('click', function (e) {
+        e.preventDefault();
+        showModal('termsModal');
+        if (link.getAttribute('data-open-terms') === 'privacy') {
+          setTimeout(function () {
+            var sec = document.getElementById('privacySection');
+            if (sec) sec.scrollIntoView({behavior: 'smooth', block: 'start'});
+          }, 50);
+        }
+      });
+    });
+    document.querySelectorAll('.modal-overlay').forEach(function (m) {
+      m.addEventListener('click', function (e) {
+        // Clicking the backdrop closes only read-only (non-ack) modals.
+        if (e.target === m && !m.querySelector('[data-ack-modal]')) hideModal(m);
+      });
+    });
+  })();

@@ -59,7 +59,14 @@ def exams_view(request):
     status = request.GET.get('status')
     if status:
         exams = exams.filter(status=status)
-    return render(request, 'exams/exams.html', {'exams': exams[:100], 'statuses': Exam.Status.choices, 'selected_status': status})
+    from apps.exams.cleanup import old_exams_qs
+    old_qs = old_exams_qs()
+    if not request.user.is_superuser:
+        old_qs = old_qs.filter(school=request.user.school)
+    return render(request, 'exams/exams.html', {
+        'exams': exams[:100], 'statuses': Exam.Status.choices, 'selected_status': status,
+        'old_exams_count': old_qs.count(),
+    })
 
 
 @role_required('superadmin', 'school_admin', 'teacher')
@@ -381,4 +388,60 @@ def exam_delete_view(request, exam_id):
     record_audit(request, 'exam.deleted', exam, f'Imtihon o‘chirildi: {title}')
     exam.delete()
     messages.success(request, f'“{title}” imtihoni o‘chirildi.')
+    return redirect('exams')
+
+
+def _bank_exams_for_user(request):
+    """Exams whose questions the user may download as one PDF bank."""
+    exams = Exam.objects.select_related('school', 'subject', 'class_group').prefetch_related('questions__options')
+    if request.user.is_superuser:
+        return exams.order_by('-created_at')
+    exams = exams.filter(school=request.user.school)
+    if request.user.role == 'teacher':
+        from django.db.models import Q
+        exams = exams.filter(
+            Q(created_by=request.user)
+            | Q(subject_id__in=request.user.teacher_assignments.values('subject_id'))
+        )
+    return exams.order_by('-created_at')
+
+
+@role_required('superadmin', 'school_admin', 'teacher')
+def exam_bank_pdf_view(request):
+    """Download ALL visible question banks as a single PDF (one button)."""
+    from apps.exams.pdf_export import questions_pdf_response
+    exams = _bank_exams_for_user(request)
+    if request.GET.get('older') == '1':
+        from apps.exams.cleanup import old_exams_qs
+        old_ids = set(old_exams_qs().values_list('pk', flat=True))
+        exams = [e for e in exams if e.pk in old_ids]
+    return questions_pdf_response(exams, filename='savollar-banki.pdf', title='Savollar banki')
+
+
+@role_required('superadmin', 'school_admin', 'teacher')
+def exam_questions_pdf_view(request, exam_id):
+    """Download one exam's questions as PDF."""
+    from apps.exams.pdf_export import questions_pdf_response
+    exam = get_object_or_404(Exam, pk=exam_id)
+    if not request.user.is_superuser:
+        if exam.school_id != request.user.school_id:
+            raise PermissionDenied
+    return questions_pdf_response([exam], filename=f'imtihon_{exam.id}_savollar.pdf', title=exam.title)
+
+
+@role_required('superadmin')
+@require_POST
+def exam_cleanup_view(request):
+    """Superadmin: remind everyone + delete exams older than 30 days."""
+    from apps.exams.cleanup import run_monthly_cleanup
+    stats = run_monthly_cleanup(send_reminders=True)
+    if stats['deleted']:
+        messages.success(
+            request,
+            f"Tozalash bajarildi: {stats['exams']} ta imtihon ({stats['questions']} ta savol) "
+            f"o‘chirildi, {stats['reminded']} ta foydalanuvchiga bot orqali eslatma yuborildi.",
+        )
+    else:
+        messages.info(request, 'Tozalanadigan eski imtihonlar topilmadi (30 kundan eski imtihon yo‘q).')
+    record_audit(request, 'exam.monthly_cleanup', None, str(stats))
     return redirect('exams')

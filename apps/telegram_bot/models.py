@@ -22,6 +22,7 @@ class TelegramBotSettings(models.Model):
     enabled = models.BooleanField(default=True, verbose_name='Avto-hisobot yoqilgan')
     interval_minutes = models.PositiveIntegerField(default=60, verbose_name='Interval (daqiqa)')
     last_scan_at = models.DateTimeField(null=True, blank=True, verbose_name='Oxirgi skaner')
+    last_cleanup_at = models.DateTimeField(null=True, blank=True, verbose_name='Oxirgi oylik tozalash')
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

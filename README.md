@@ -142,3 +142,20 @@ logins/passwords are honoured, downloaded template available), teachers
 import students of their class at `/sinfim/` — one bad row never blocks
 the rest. Superadmin can permanently delete schools, users, classes,
 exams, seasons, duels and nizom (appeals) from the UI.
+
+## Stage 4: platform texts, question bank PDF, monthly cleanup
+
+- **Announcement popup**: superadmin writes it at `/platform-texts/` (sidebar
+  “Platforma matnlari”); every logged-in user sees a small modal with the text
+  and an **OK** button (once per version).
+- **Platform terms**: shown automatically when entering the site (must accept);
+  on the login screen “📜 Platforma shartlari” / “🔒 Maxfiylik siyosati” open
+  the same modal. Texts are editable by the superadmin on `/platform-texts/`.
+- **Question bank PDF**: any staff member downloads **all** questions (with
+  options + answer key) as one PDF with one button — `/exams/bank.pdf/`
+  (add `?older=1` for only expiring exams) or per-exam `…/questions.pdf/`.
+- **Monthly cleanup**: finished exams older than 30 days are reminded to the
+  superadmin, school directors and teachers (Telegram bot + site banner),
+  the PDF link is included, then the exams are deleted (`POST /exams/cleanup/`,
+  superadmin only; `/tozalash` in the bot; automatic from the cron tick).
+- Bot extras: `/imtihonlar`, `/savollar`, `/tozalash` (+ menu buttons).

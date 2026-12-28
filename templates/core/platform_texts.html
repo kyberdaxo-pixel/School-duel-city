@@ -1,0 +1,26 @@
+{% extends 'base.html' %}
+{% load ui %}
+{% block title %}Platforma matnlari{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <span class="eyebrow">SUPERADMIN</span>
+    <h1>📢 Platforma matnlari</h1>
+    <p class="muted">Bu yerda yozgan matnlaringiz saytga kirgan har bir odamga kichik oyna (popup) ko‘rinishida chiqadi.</p>
+  </div>
+</div>
+
+<div class="card">
+  <h3>🗒️ E’lon — kirishdagi oyna</h3>
+  <p class="muted">Matn yozilsa, login qilingan har bir foydalanuvchiga o‘qidim tugmasi bilan kichik oyna ochiladi. Matnni o‘zgartirsangiz, oyna hammaga qayta chiqadi.</p>
+  <form method="post">
+    {% csrf_token %}
+    <div class="field"><label for="{{ form.announcement_title.id_for_label }}">{{ form.announcement_title.label }}</label>{{ form.announcement_title }}</div>
+    <div class="field"><label for="{{ form.announcement_body.id_for_label }}">{{ form.announcement_body.label }}</label>{{ form.announcement_body }}</div>
+    <div class="field"><label for="{{ form.terms_body.id_for_label }}">{{ form.terms_body.label }}</label>{{ form.terms_body }}</div>
+    <div class="field"><label for="{{ form.privacy_body.id_for_label }}">{{ form.privacy_body.label }}</label>{{ form.privacy_body }}</div>
+    <p class="muted">Hozirgi versiyalar: e’lon v{{ platform_text.announcement_version }} · shartlar v{{ platform_text.terms_version }}</p>
+    <button class="button button-primary" type="submit">Saqlash</button>
+  </form>
+</div>
+{% endblock %}

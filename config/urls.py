@@ -11,7 +11,7 @@ from apps.reports import views as report_views
 from apps.billing import views as billing_views
 from apps.audit import views as audit_views
 from apps.telegram_bot import views as telegram_views
-from apps.core.views import health_view, home_view, not_found_view, server_error_view
+from apps.core.views import acknowledge_text_view, health_view, home_view, not_found_view, platform_texts_view, server_error_view
 
 handler404 = 'apps.core.views.not_found_view'
 handler500 = 'apps.core.views.server_error_view'
@@ -81,6 +81,9 @@ urlpatterns = [
     path('exams/<int:exam_id>/absence/', exam_views.absence_view, name='absence'),
     path('exams/<int:exam_id>/autosave/', exam_views.exam_autosave_view, name='exam_autosave'),
     path('exams/<int:exam_id>/events/', exam_views.exam_event_view, name='exam_event'),
+    path('exams/bank.pdf/', exam_views.exam_bank_pdf_view, name='exam_bank_pdf'),
+    path('exams/<int:exam_id>/questions.pdf/', exam_views.exam_questions_pdf_view, name='exam_questions_pdf'),
+    path('exams/cleanup/', exam_views.exam_cleanup_view, name='exam_cleanup'),
     path('duels/', duel_views.duels_view, name='duels'),
     path('duels/city/', duel_views.duel_city_view, name='duel_city'),
     path('duels/create/', duel_views.duel_create_view, name='duel_create'),
@@ -108,6 +111,8 @@ urlpatterns = [
     path('audit/', audit_views.audit_view, name='audit'),
     path('audit/verify/', audit_views.audit_verify_view, name='audit_verify'),
     path('api/health/', health_view, name='health'),
+    path('platform-texts/', platform_texts_view, name='platform_texts'),
+    path('platform-texts/ack/', acknowledge_text_view, name='platform_text_ack'),
     path('telegram/webhook/', telegram_views.telegram_webhook, name='telegram_webhook'),
     path('api/telegram/hourly/', telegram_views.telegram_cron_scan, name='telegram_cron_scan'),
     path('api/telegram/setup-webhook/', telegram_views.telegram_setup_webhook, name='telegram_setup_webhook'),
