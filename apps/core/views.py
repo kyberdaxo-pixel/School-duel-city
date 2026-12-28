@@ -71,4 +71,4 @@ def migrate_debug_view(request):
             'ok': False,
             'output': out.getvalue()[-2000:],
             'error': traceback.format_exc()[-6000:],
-        }, status=500)
+        })
