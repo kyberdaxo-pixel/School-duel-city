@@ -106,8 +106,9 @@ def bootstrap_debug_view(request):
         old_modules = getattr(settings, 'MIGRATION_MODULES', None)
         settings.MIGRATION_MODULES = _DisableMigrations()
         try:
-            call_command('migrate', run_syncdb=True, verbosity=1,
-                         interactive=False, stdout=out)
+            if request.GET.get('mode') != 'record':
+                call_command('migrate', run_syncdb=True, verbosity=1,
+                             interactive=False, stdout=out)
         finally:
             if old_modules is None:
                 del settings.MIGRATION_MODULES
