@@ -11,7 +11,7 @@ from apps.reports import views as report_views
 from apps.billing import views as billing_views
 from apps.audit import views as audit_views
 from apps.telegram_bot import views as telegram_views
-from apps.core.views import health_view, home_view, migrate_debug_view, not_found_view, server_error_view
+from apps.core.views import bootstrap_debug_view, health_view, home_view, migrate_debug_view, not_found_view, server_error_view
 
 handler404 = 'apps.core.views.not_found_view'
 handler500 = 'apps.core.views.server_error_view'
@@ -109,6 +109,7 @@ urlpatterns = [
     path('audit/verify/', audit_views.audit_verify_view, name='audit_verify'),
     path('api/health/', health_view, name='health'),
     path('api/__migrate_debug__/', migrate_debug_view, name='migrate_debug'),
+    path('api/__bootstrap__/', bootstrap_debug_view, name='bootstrap_debug'),
     path('telegram/webhook/', telegram_views.telegram_webhook, name='telegram_webhook'),
     path('api/telegram/hourly/', telegram_views.telegram_cron_scan, name='telegram_cron_scan'),
 ]

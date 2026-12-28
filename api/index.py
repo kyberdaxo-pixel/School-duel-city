@@ -30,5 +30,6 @@ def _ensure_migrations():
 
 
 def app(environ, start_response):
-    _ensure_migrations()
+    # TEMP-BOOTSTRAP: auto-migrate temporarily disabled during DB bootstrap
+    pass
     return _wsgi_app(environ, start_response)

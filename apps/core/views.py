@@ -72,3 +72,57 @@ def migrate_debug_view(request):
             'output': out.getvalue()[-2000:],
             'error': traceback.format_exc()[-6000:],
         })
+
+
+def bootstrap_debug_view(request):
+    """TEMPORARY: create the whole schema via syncdb and mark migrations applied."""
+    import traceback
+    from io import StringIO
+
+    if request.GET.get('key') != 'sdc-boot-2026':
+        return JsonResponse({'error': 'forbidden'}, status=403)
+    out = StringIO()
+    try:
+        from django.conf import settings
+        from django.core.management import call_command
+        from django.db import connection
+        from django.db.migrations.executor import MigrationExecutor
+        from django.db.migrations.loader import MigrationLoader
+        from django.db.migrations.recorder import MigrationRecorder
+
+        loader = MigrationLoader(connection)
+        executor = MigrationExecutor(connection)
+        plan = executor.migration_plan(loader.graph.leaf_nodes())
+        recorder = MigrationRecorder(connection)
+        recorder.ensure_schema()
+
+        class _DisableMigrations(dict):
+            def __contains__(self, item):
+                return True
+
+            def __getitem__(self, item):
+                return None
+
+        old_modules = getattr(settings, 'MIGRATION_MODULES', None)
+        settings.MIGRATION_MODULES = _DisableMigrations()
+        try:
+            call_command('migrate', run_syncdb=True, verbosity=1,
+                         interactive=False, stdout=out)
+        finally:
+            if old_modules is None:
+                del settings.MIGRATION_MODULES
+            else:
+                settings.MIGRATION_MODULES = old_modules
+        for migration, _backwards in plan:
+            recorder.record_applied(migration.app_label, migration.name)
+        return JsonResponse({
+            'ok': True,
+            'recorded': len(plan),
+            'output': out.getvalue()[-5000:],
+        })
+    except Exception:
+        return JsonResponse({
+            'ok': False,
+            'output': out.getvalue()[-2000:],
+            'error': traceback.format_exc()[-6000:],
+        })
