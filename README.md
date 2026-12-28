@@ -124,6 +124,19 @@ The test suite covers tenant isolation, grading, automatic submission, the 95% r
    `0 * * * *` in `vercel.json` for hourly on Pro; local `runserver`
    keeps the hourly scheduler threads).
 
+Telegram bot (login & role menus): open the bot, press /start, then enter
+your platform login and password — the bot links your Telegram chat to the
+account and shows a menu for your role (superadmin: platform scan + bot
+settings, director: school report, teacher: class report, student: my
+results, parent: children results; /logout unlinks). Superadmins can tune
+the automatic platform scan from the bot settings menu (on/off and interval
+30 min – 24 h; scans are sent with a chart to every linked superadmin).
+On Vercel the webhook is registered via
+`GET /api/telegram/setup-webhook/?secret=<CRON_SECRET>`; hourly delivery
+needs a pinger on that schedule (Vercel Pro cron, or a free cron-job.org
+job calling `/api/telegram/hourly/` with the `CRON_SECRET` bearer header —
+the endpoint itself enforces the configured interval).
+
 Excel import notes: directors import users at `/users/import/` (ready
 logins/passwords are honoured, downloaded template available), teachers
 import students of their class at `/sinfim/` — one bad row never blocks

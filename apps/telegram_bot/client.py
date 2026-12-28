@@ -7,6 +7,7 @@ working even when the bot token is missing or Telegram is unreachable.
 import io
 import json
 import logging
+import re
 import urllib.error
 import urllib.request
 import uuid
@@ -40,7 +41,7 @@ def _post_json(method, payload, timeout=15):
         return None
 
 
-def send_message(chat_id, text, parse_mode=None):
+def send_message(chat_id, text, parse_mode='HTML', reply_markup=None):
     """Send a text message, splitting long texts into 4000-char chunks."""
     if not chat_id or not bot_enabled():
         return False
@@ -53,14 +54,22 @@ def send_message(chat_id, text, parse_mode=None):
         payload = {'chat_id': str(chat_id), 'text': chunk}
         if parse_mode:
             payload['parse_mode'] = parse_mode
+        if reply_markup:
+            payload['reply_markup'] = reply_markup
         result = _post_json('sendMessage', payload)
         ok = bool(result and result.get('ok'))
+        if not ok and parse_mode:
+            plain = {'chat_id': str(chat_id), 'text': re.sub(r'<[^>]+>', '', chunk)}
+            if reply_markup:
+                plain['reply_markup'] = reply_markup
+            result = _post_json('sendMessage', plain)
+            ok = bool(result and result.get('ok'))
         if not ok:
             return False
     return ok
 
 
-def send_photo(chat_id, photo_bytes, caption=''):
+def send_photo(chat_id, photo_bytes, caption='', parse_mode='HTML', reply_markup=None):
     """Send a PNG chart image (multipart/form-data, stdlib only)."""
     if not chat_id or not bot_enabled() or not photo_bytes:
         return False
@@ -73,6 +82,10 @@ def send_photo(chat_id, photo_bytes, caption=''):
     field('chat_id', str(chat_id))
     if caption:
         field('caption', str(caption)[:1000])
+    if parse_mode:
+        field('parse_mode', parse_mode)
+    if reply_markup:
+        field('reply_markup', json.dumps(reply_markup))
     body.write(
         f'--{boundary}\r\nContent-Disposition: form-data; name="photo"; filename="chart.png"\r\n'
         f'Content-Type: image/png\r\n\r\n'.encode()
@@ -96,7 +109,7 @@ def get_updates(offset=None, timeout=20):
     """Long-poll getUpdates. Returns (updates, next_offset)."""
     if not bot_enabled():
         return [], offset
-    payload = {'timeout': int(timeout), 'allowed_updates': ['message']}
+    payload = {'timeout': int(timeout), 'allowed_updates': ['message', 'callback_query']}
     if offset is not None:
         payload['offset'] = int(offset)
     result = _post_json('getUpdates', payload, timeout=timeout + 10)
@@ -113,8 +126,43 @@ def get_updates(offset=None, timeout=20):
 
 def set_webhook(url, secret_token=''):
     """Register the serverless webhook (works on Vercel)."""
-    payload = {'url': url, 'allowed_updates': ['message']}
+    payload = {'url': url, 'allowed_updates': ['message', 'callback_query'],
+               'drop_pending_updates': False}
     if secret_token:
         payload['secret_token'] = secret_token
     result = _post_json('setWebhook', payload)
     return bool(result and result.get('ok'))
+
+
+def edit_message_text(chat_id, message_id, text, reply_markup=None, parse_mode='HTML'):
+    if not chat_id or not message_id or not bot_enabled():
+        return False
+    payload = {'chat_id': str(chat_id), 'message_id': int(message_id),
+               'text': str(text or '')[:4000]}
+    if parse_mode:
+        payload['parse_mode'] = parse_mode
+    if reply_markup:
+        payload['reply_markup'] = reply_markup
+    result = _post_json('editMessageText', payload)
+    return bool(result and result.get('ok'))
+
+
+def answer_callback_query(callback_query_id, text='', show_alert=False):
+    if not callback_query_id or not bot_enabled():
+        return False
+    payload = {'callback_query_id': str(callback_query_id)}
+    if text:
+        payload['text'] = str(text)[:200]
+    if show_alert:
+        payload['show_alert'] = True
+    result = _post_json('answerCallbackQuery', payload)
+    return bool(result and result.get('ok'))
+
+
+def get_webhook_info():
+    if not bot_enabled():
+        return {}
+    result = _post_json('getWebhookInfo', {})
+    if result and result.get('ok'):
+        return result.get('result') or {}
+    return {}

@@ -11,6 +11,7 @@ A user's personal ``telegram_chat_id`` (profile field) always wins; the
 """
 import logging
 import threading
+from html import escape as _esc
 import time
 from datetime import timedelta
 
@@ -48,21 +49,21 @@ def resolve_chat_id(user=None, role=None):
     return role_fallback_chat_id(role)
 
 
-def notify_user(user, text, photo=None, caption=''):
+def notify_user(user, text, photo=None, caption='', keyboard=None):
     chat_id = resolve_chat_id(user)
     if not chat_id:
         return False
     if photo:
-        return client.send_photo(chat_id, photo, caption or text[:900])
-    return client.send_message(chat_id, text)
+        return client.send_photo(chat_id, photo, caption or text[:900], reply_markup=keyboard)
+    return client.send_message(chat_id, text, reply_markup=keyboard)
 
 
-def notify_chat(chat_id, text, photo=None, caption=''):
+def notify_chat(chat_id, text, photo=None, caption='', keyboard=None):
     if not chat_id:
         return False
     if photo:
-        return client.send_photo(chat_id, photo, caption or text[:900])
-    return client.send_message(chat_id, text)
+        return client.send_photo(chat_id, photo, caption or text[:900], reply_markup=keyboard)
+    return client.send_message(chat_id, text, reply_markup=keyboard)
 
 
 # --------------------------------------------------------------------------
@@ -112,27 +113,61 @@ def platform_chart():
     return bar_chart_png('Platforma o‘sishi — yangi foydalanuvchilar (14 kun)', items)
 
 
+def admin_recipients():
+    # Every linked superadmin chat wins; the env fallback is used only when
+    # no superadmin has logged in through the bot yet.
+    from apps.accounts.models import User
+    ids = []
+    for user in User.objects.filter(is_superuser=True, is_active=True).exclude(telegram_chat_id=''):
+        if str(user.telegram_chat_id) not in ids:
+            ids.append(str(user.telegram_chat_id))
+    if not ids:
+        fallback = role_fallback_chat_id('superadmin')
+        ids = [fallback] if fallback else []
+    return ids
+
+
 def admin_scan_text(snap=None):
     snap = snap or platform_snapshot()
     arrow = '▲' if snap['growth_7d'] >= 0 else '▼'
+    now_text = timezone.localtime().strftime('%d.%m.%Y · %H:%M')
     return (
-        '📊 School Duel City — platforma skaneri\n'
-        f"Maktablar: {snap['schools']} · Foydalanuvchilar: {snap['users']}\n"
-        f"O‘quvchilar: {snap['students']} · Ustozlar: {snap['teachers']} · Sinflar: {snap['classes']}\n"
-        f"Imtihonlar: {snap['exams']} · Bugungi topshirishlar: {snap['attempts_today']}\n"
-        f"Yangi (1 soatda): {snap['new_users_1h']} · (24 soatda): {snap['new_users_24h']}\n"
-        f"So‘nggi 7 kun: {snap['new_users_7d']} (oldingi 7 kun: {snap['prev_users_7d']}) "
-        f"· O‘sish {arrow} {snap['growth_7d']}%"
+        '📊 <b>School Duel City — platforma skaneri</b>\n'
+        f'🕐 {now_text}\n\n'
+        f'🏫 Maktablar: <b>{snap["schools"]}</b>  ·  🏛 Sinflar: <b>{snap["classes"]}</b>\n'
+        f'👥 Foydalanuvchilar: <b>{snap["users"]}</b>\n'
+        f'🎓 O‘quvchilar: <b>{snap["students"]}</b>  ·  👨‍🏫 Ustozlar: <b>{snap["teachers"]}</b>\n'
+        f'📝 Imtihonlar: <b>{snap["exams"]}</b>  ·  ✅ Bugungi topshirishlar: <b>{snap["attempts_today"]}</b>\n\n'
+        f'🆕 Yangi: 1 soatda <b>{snap["new_users_1h"]}</b> · 24 soatda <b>{snap["new_users_24h"]}</b>\n'
+        f'📈 So‘nggi 7 kun: <b>{snap["new_users_7d"]}</b> (oldingi hafta: {snap["prev_users_7d"]}) · O‘sish {arrow} <b>{snap["growth_7d"]}%</b>'
     )
 
 
-def send_admin_scan():
-    chat_id = resolve_chat_id(role='superadmin')
-    if not chat_id:
+def send_admin_scan(force=False):
+    # Unless forced, the DB settings (bot menu) gate sending: enabled flag
+    # plus the configured interval since the last successful scan.
+    from .models import TelegramBotSettings
+    settings_obj = TelegramBotSettings.get_solo()
+    if not force and not settings_obj.scan_due():
+        return False
+    recipients = admin_recipients()
+    if not recipients:
         return False
     snap = platform_snapshot()
-    return notify_chat(chat_id, admin_scan_text(snap), photo=platform_chart(),
-                       caption=admin_scan_text(snap))
+    text = admin_scan_text(snap)
+    chart = platform_chart()
+    keyboard = {'inline_keyboard': [[
+        {'text': '🔄 Yangilash', 'callback_data': 'report:admin'},
+        {'text': '⚙️ Sozlamalar', 'callback_data': 'settings:open'},
+    ]]}
+    sent = False
+    for chat_id in recipients:
+        if notify_chat(chat_id, text, photo=chart, caption=text, keyboard=keyboard):
+            sent = True
+    if sent:
+        settings_obj.last_scan_at = timezone.now()
+        settings_obj.save(update_fields=['last_scan_at', 'updated_at'])
+    return sent
 
 
 def director_report_text(school):
@@ -146,7 +181,7 @@ def director_report_text(school):
         avg = round(sum(r['average'] for r in data) / len(data), 1) if data else 0
         rows.append((class_group.name, avg))
     text = (
-        f'🏫 {school.name} — direktor hisoboti\n'
+        f'🏫 {_esc(school.name)} — direktor hisoboti\n'
         f"O‘quvchilar: {stats['students']} · Sinflar: {stats['classes']} · Imtihonlar: {stats['exams']}\n"
         f"O‘rtacha ball: {stats['average_score']} · Qatnashuv: {attendance['percent']}%"
     )
@@ -167,7 +202,7 @@ def send_director_reports():
 
 def teacher_report_text(teacher):
     from apps.schools.services import class_report_data, teacher_classes
-    lines = [f'👩‍🏫 {teacher.display_name} — sinflaringiz hisoboti']
+    lines = [f'👩‍🏫 {_esc(teacher.display_name)} — sinflaringiz hisoboti']
     items = []
     for class_group in teacher_classes(teacher):
         data = class_report_data(class_group)
@@ -201,7 +236,7 @@ def student_result_text(student, since_hours=1):
         return None
     lines = [f'🎓 {student.display_name} — yangi natijalaringiz:']
     for attempt in attempts:
-        lines.append(f"• {attempt.exam.title}: {attempt.score}/{attempt.max_score} ({attempt.percentage}%)")
+        lines.append(f"• {_esc(attempt.exam.title)}: {attempt.score}/{attempt.max_score} ({attempt.percentage}%)")
     return '\n'.join(lines)
 
 
@@ -237,18 +272,76 @@ def send_all_reports(since_hours=1):
     return summary
 
 
+def cron_tick():
+    # Serverless cron entry: the admin scan is gated by the DB settings
+    # (enabled + interval, editable from the bot menu); the other role
+    # reports run on every ping.
+    from .models import TelegramBotSettings
+    st = TelegramBotSettings.get_solo()
+    summary = {'settings': {'enabled': st.enabled, 'interval_minutes': st.interval_minutes}}
+    try:
+        summary['admin'] = send_admin_scan()
+    except Exception as exc:
+        logger.warning('Admin scan failed: %s', exc)
+        summary['admin'] = False
+    try:
+        summary['directors'] = send_director_reports()
+    except Exception as exc:
+        logger.warning('Director reports failed: %s', exc)
+        summary['directors'] = 0
+    try:
+        summary['teachers'] = send_teacher_reports()
+    except Exception as exc:
+        logger.warning('Teacher reports failed: %s', exc)
+        summary['teachers'] = 0
+    try:
+        summary['students'] = send_student_results(since_hours=24)
+    except Exception as exc:
+        logger.warning('Student results failed: %s', exc)
+        summary['students'] = 0
+    return summary
+
+
 # --------------------------------------------------------------------------
-# Bot commands (role based)
+# Bot commands, login flow and role menus (HTML + inline keyboards)
 # --------------------------------------------------------------------------
 
 HELP_TEXT = (
-    'School Duel City bot\n'
-    '/hisobot — rolingizga mos hisobot\n'
+    '🤖 <b>School Duel City bot</b>\n\n'
+    '/menyu — rolingiz menyusi\n'
+    '/hisobot — rolingizga mos hisobot (diagramma bilan)\n'
     '/sinfim — ustozlar uchun sinflar\n'
-    '/natija — o‘quvchi uchun natijalar\n'
-    '/platforma — superadmin uchun platforma skaneri (diagramma bilan)\n'
+    '/natija — natijalar\n'
+    '/platforma — superadmin: platforma skaneri\n'
+    '/sozlamalar — superadmin: bot sozlamalari\n'
+    '/logout — botdan chiqish\n'
     '/help — yordam'
 )
+
+GUEST_TEXT = (
+    '👋 <b>School Duel City</b> botiga xush kelibsiz!\n\n'
+    'Botdan to‘liq foydalanish uchun platformadagi '
+    '<b>loginingiz</b> va <b>parolingiz</b> bilan kiring.\n\n'
+    '👤 <b>1-qadam:</b> loginingizni yozing\n'
+    '<i>Misol: superadmin</i>'
+)
+
+CANCEL_KEYBOARD = {'inline_keyboard': [[{'text': '❌ Bekor qilish', 'callback_data': 'login:cancel'}]]}
+
+ROLE_EMOJI = {
+    'superadmin': '👑',
+    'school_admin': '🏫',
+    'teacher': '👨‍🏫',
+    'student': '🎓',
+    'parent': '👪',
+    'finance_admin': '💰',
+    'moderator': '🛡',
+    'support_agent': '🎧',
+}
+
+
+def esc(value):
+    return _esc(str(value))
 
 
 def user_by_chat_id(chat_id):
@@ -256,65 +349,409 @@ def user_by_chat_id(chat_id):
     return User.objects.filter(telegram_chat_id=str(chat_id), is_active=True).first()
 
 
-def handle_message(message):
-    chat = (message or {}).get('chat') or {}
-    chat_id = chat.get('id')
-    text = str((message or {}).get('text') or '').strip().lower()
-    if chat_id is None or not text.startswith('/'):
+def _btn(text, data):
+    return {'text': text, 'callback_data': data}
+
+
+def role_keyboard(user):
+    rows = []
+    if user.is_superuser or user.role == 'superadmin':
+        rows.append([_btn('📊 Platforma hisoboti', 'report:admin')])
+        rows.append([_btn('🔄 Hozir skanerlash', 'scan:now'), _btn('⚙️ Sozlamalar', 'settings:open')])
+    elif user.role == 'school_admin':
+        rows.append([_btn('🏫 Maktabim hisoboti', 'report:school')])
+    elif user.role == 'teacher':
+        rows.append([_btn('👨‍🏫 Sinfim hisoboti', 'report:class')])
+    elif user.role == 'student':
+        rows.append([_btn('🎓 Mening natijalarim', 'report:my')])
+        rows.append([_btn('🏆 Mening reytingim', 'report:my')])
+    elif user.role == 'parent':
+        rows.append([_btn('👶 Farzandlarim natijasi', 'report:children')])
+    elif user.role == 'finance_admin':
+        rows.append([_btn('💰 Moliya hisoboti', 'report:finance')])
+    else:
+        rows.append([_btn('📊 Umumiy ma’lumot', 'report:general')])
+    rows.append([_btn('⌨️ Buyruqlar ro‘yxati', 'menu:help')])
+    return {'inline_keyboard': rows}
+
+
+def welcome_text(user):
+    school_line = f'\n🏫 {esc(user.school.name)}' if user.school_id else ''
+    return (
+        f"{ROLE_EMOJI.get(user.role, '👤')} <b>{esc(user.display_name)}</b> — {esc(user.get_role_display())}{school_line}\n\n"
+        'Xush kelibsiz! 🎉\nKerakli bo‘limni menyudan tanlang 👇\n\n'
+        '⚡ Tezkor buyruqlar: /hisobot · /menyu · /help'
+    )
+
+
+def _start_login(chat_id):
+    from .models import TelegramLoginStep
+    TelegramLoginStep.objects.update_or_create(
+        chat_id=str(chat_id),
+        defaults={'step': TelegramLoginStep.STEP_LOGIN, 'username': '', 'attempts': 0},
+    )
+    client.send_message(chat_id, GUEST_TEXT, reply_markup=CANCEL_KEYBOARD)
+
+
+def _clear_step(chat_id):
+    from .models import TelegramLoginStep
+    TelegramLoginStep.objects.filter(chat_id=str(chat_id)).delete()
+
+
+def _step_exists(chat_id):
+    from .models import TelegramLoginStep
+    return TelegramLoginStep.objects.filter(chat_id=str(chat_id)).exists()
+
+
+def _handle_login_step(chat_id, text, from_user=None):
+    # Consume a plain-text message as login input. True if handled.
+    from .models import TelegramLoginStep
+    step = TelegramLoginStep.objects.filter(chat_id=str(chat_id)).first()
+    if step is None:
+        return False
+    if not step.is_fresh():
+        step.delete()
+        return False
+    if step.step == TelegramLoginStep.STEP_LOGIN:
+        step.username = text.strip()[:150]
+        step.step = TelegramLoginStep.STEP_PASSWORD
+        step.save(update_fields=['username', 'step', 'updated_at'])
+        client.send_message(
+            chat_id,
+            f'👤 Login: <b>{esc(step.username)}</b>\n\n'
+            '🔒 <b>2-qadam:</b> parolingizni yozing\n'
+            '<i>Maslahat: parol xabarini yozgach, uni o‘chirib yuboring.</i>',
+            reply_markup=CANCEL_KEYBOARD,
+        )
+        return True
+    if step.step == TelegramLoginStep.STEP_PASSWORD:
+        from apps.accounts.models import User
+        user = User.objects.filter(username__iexact=step.username, is_active=True).first()
+        if user is not None and user.check_password(text):
+            User.objects.filter(telegram_chat_id=str(chat_id)).exclude(pk=user.pk).update(telegram_chat_id='')
+            user.telegram_chat_id = str(chat_id)
+            fields = ['telegram_chat_id', 'updated_at']
+            tg_username = (from_user or {}).get('username') or ''
+            if tg_username:
+                user.telegram_username = tg_username
+                fields.append('telegram_username')
+            user.save(update_fields=fields)
+            step.delete()
+            client.send_message(chat_id, welcome_text(user), reply_markup=role_keyboard(user))
+        else:
+            step.attempts += 1
+            if step.attempts >= 3:
+                step.delete()
+                client.send_message(
+                    chat_id,
+                    '⛔️ <b>Uch marta xato kiritildi.</b>\nKirish jarayoni bekor qilindi. Qayta urinish uchun /start bosing.',
+                )
+            else:
+                step.step = TelegramLoginStep.STEP_LOGIN
+                step.username = ''
+                step.save(update_fields=['username', 'step', 'attempts', 'updated_at'])
+                client.send_message(
+                    chat_id,
+                    '⚠️ <b>Login yoki parol noto‘g‘ri.</b>\n\n👤 Loginni qayta yozing:',
+                    reply_markup=CANCEL_KEYBOARD,
+                )
+        return True
+    return False
+
+
+def parent_report_text(parent):
+    links = parent.children_links.select_related('student')[:10]
+    if not links:
+        return '🤷 <b>Farzandlar</b>\n\nSizga hali farzand biriktirilmagan. Maktab direktoriga murojaat qiling.'
+    lines = ['👪 <b>Farzandlaringiz natijalari</b>\n']
+    for link in links:
+        student = link.student
+        submitted = student.exam_attempts.filter(status__in=['submitted', 'auto_submitted'])
+        attempts = submitted.order_by('-submitted_at')[:5]
+        lines.append(f'\n🎓 <b>{esc(student.display_name)}</b> — jami {submitted.count()} ta topshirish')
+        for attempt in attempts:
+            lines.append(f'• {esc(attempt.exam.title)}: <b>{attempt.percentage}%</b>')
+        if not attempts:
+            lines.append('• Hali topshirishlar yo‘q.')
+    return '\n'.join(lines)
+
+
+def finance_report_text():
+    from django.db.models import Sum
+    from apps.billing.models import Payment, Subscription
+    total_amount = Payment.objects.aggregate(value=Sum('amount'))['value'] or 0
+    return (
+        '💰 <b>Moliya hisoboti</b>\n\n'
+        f'🧾 To‘lovlar soni: <b>{Payment.objects.count()}</b> ta\n'
+        f'💵 Jami summa: <b>{total_amount}</b>\n'
+        f'📦 Obunalar: <b>{Subscription.objects.count()}</b> ta'
+    )
+
+
+def general_report_text():
+    snap = platform_snapshot()
+    return (
+        '📊 <b>Umumiy ma’lumot</b>\n\n'
+        f'🏫 Maktablar: <b>{snap["schools"]}</b>\n'
+        f'👥 Foydalanuvchilar: <b>{snap["users"]}</b>\n'
+        f'📝 Imtihonlar: <b>{snap["exams"]}</b>'
+    )
+
+
+def _send_report(chat_id, user, kind):
+    # Returns (ok, alert_text).
+    is_super = user.is_superuser or user.role == 'superadmin'
+    if kind == 'admin':
+        if not is_super:
+            return False, '⛔️ Bu bo‘lim faqat superadmin uchun.'
+        send_admin_scan(force=True)
+        return True, ''
+    if kind == 'school':
+        if user.role != 'school_admin' or not user.school_id:
+            return False, '⛔️ Bu bo‘lim direktorlar uchun.'
+        text, chart = director_report_text(user.school)
+        notify_chat(chat_id, text, photo=chart, caption=text)
+        return True, ''
+    if kind == 'class':
+        if user.role != 'teacher':
+            return False, '⛔️ Bu bo‘lim ustozlar uchun.'
+        text, chart = teacher_report_text(user)
+        notify_chat(chat_id, text, photo=chart, caption=text)
+        return True, ''
+    if kind == 'my':
+        if user.role != 'student':
+            return False, '⛔️ Bu bo‘lim o‘quvchilar uchun.'
+        text = student_result_text(user, since_hours=24 * 30) or '📭 So‘nggi 30 kunda yangi natija yo‘q.'
+        client.send_message(chat_id, text)
+        return True, ''
+    if kind == 'children':
+        if user.role != 'parent':
+            return False, '⛔️ Bu bo‘lim ota-onalar uchun.'
+        client.send_message(chat_id, parent_report_text(user))
+        return True, ''
+    if kind == 'finance':
+        if user.role != 'finance_admin' and not is_super:
+            return False, '⛔️ Bu bo‘lim moliya admini uchun.'
+        client.send_message(chat_id, finance_report_text())
+        return True, ''
+    client.send_message(chat_id, general_report_text())
+    return True, ''
+
+
+def settings_text(st):
+    from .models import interval_label
+    status = '🟢 <b>Yoqilgan</b>' if st.enabled else '🔴 <b>O‘chirilgan</b>'
+    last = st.last_scan_at.strftime('%d.%m.%Y · %H:%M') if st.last_scan_at else 'hali yuborilmagan'
+    return (
+        '⚙️ <b>Bot sozlamalari</b> <i>(faqat superadmin)</i>\n\n'
+        f'📊 Avto-skaner: {status}\n'
+        f'⏱ Interval: <b>{interval_label(st.interval_minutes)}</b>\n'
+        f'🕐 Oxirgi skaner: {last}\n\n'
+        'Intervalni tanlang 👇'
+    )
+
+
+def settings_keyboard(st):
+    from .models import ALLOWED_INTERVALS, interval_label
+    rows, row = [], []
+    for minutes in ALLOWED_INTERVALS:
+        mark = '✅ ' if st.interval_minutes == minutes else ''
+        row.append(_btn(f'{mark}{interval_label(minutes)}', f'settings:interval:{minutes}'))
+        if len(row) == 2:
+            rows.append(row)
+            row = []
+    if row:
+        rows.append(row)
+    rows.append([_btn('🔴 O‘chirish' if st.enabled else '🟢 Yoqish', 'settings:toggle')])
+    rows.append([_btn('🔄 Hozir skanerlash', 'settings:scan')])
+    rows.append([_btn('⬅️ Menyuga qaytish', 'menu:main')])
+    return {'inline_keyboard': rows}
+
+
+def _edit_or_send(chat_id, message_id, text, reply_markup=None):
+    if message_id and client.edit_message_text(chat_id, message_id, text, reply_markup=reply_markup):
         return
-    command = text.split()[0].split('@')[0]
+    client.send_message(chat_id, text, reply_markup=reply_markup)
+
+
+def handle_callback_query(update):
+    query = (update or {}).get('callback_query') or {}
+    query_id = query.get('id')
+    data = str(query.get('data') or '')
+    message = query.get('message') or {}
+    chat_id = (message.get('chat') or {}).get('id')
+    message_id = message.get('message_id')
+    if chat_id is None:
+        return
+    if data == 'login:cancel':
+        _clear_step(chat_id)
+        client.answer_callback_query(query_id, 'Bekor qilindi')
+        _edit_or_send(chat_id, message_id, '❌ Kirish jarayoni bekor qilindi.\nQayta kirish uchun /start bosing.')
+        return
     user = user_by_chat_id(chat_id)
     if user is None:
-        client.send_message(chat_id,
-            'Ro‘yxatdan o‘tgan foydalanuvchi topilmadi.\n'
-            f'Chat ID: {chat_id}\n'
-            'Profilingizdagi "Telegram chat ID" maydoniga shu raqamni kiriting — keyin bot rolingizga mos hisobotlar yuboradi.')
+        if data == 'login:start':
+            client.answer_callback_query(query_id)
+            _start_login(chat_id)
+        else:
+            client.answer_callback_query(query_id, '🔐 Avval /start bilan kiring', show_alert=True)
         return
-    if command in ('/start', '/help'):
-        client.send_message(chat_id, f'Assalomu alaykum, {user.display_name} ({user.get_role_display()})!\n{HELP_TEXT}')
+    is_super = user.is_superuser or user.role == 'superadmin'
+    parts = data.split(':')
+    action = parts[0]
+    if action == 'menu':
+        client.answer_callback_query(query_id)
+        if len(parts) > 1 and parts[1] == 'help':
+            _edit_or_send(chat_id, message_id, HELP_TEXT,
+                          reply_markup={'inline_keyboard': [[_btn('⬅️ Menyuga qaytish', 'menu:main')]]})
+        else:
+            _edit_or_send(chat_id, message_id, welcome_text(user), reply_markup=role_keyboard(user))
+        return
+    if action == 'report':
+        ok, alert = _send_report(chat_id, user, parts[1] if len(parts) > 1 else '')
+        client.answer_callback_query(query_id, alert or 'Tayyor ✅', show_alert=not ok)
+        return
+    if action == 'scan':
+        if not is_super:
+            client.answer_callback_query(query_id, '⛔️ Faqat superadmin uchun.', show_alert=True)
+            return
+        client.answer_callback_query(query_id, 'Skaner yuborilmoqda…')
+        send_admin_scan(force=True)
+        return
+    if action == 'settings':
+        if not is_super:
+            client.answer_callback_query(query_id, '⛔️ Bu sozlamalar faqat superadmin uchun.', show_alert=True)
+            return
+        from .models import ALLOWED_INTERVALS, TelegramBotSettings
+        st = TelegramBotSettings.get_solo()
+        sub = parts[1] if len(parts) > 1 else 'open'
+        if sub == 'interval' and len(parts) > 2:
+            try:
+                minutes = int(parts[2])
+            except ValueError:
+                minutes = None
+            if minutes in ALLOWED_INTERVALS:
+                st.interval_minutes = minutes
+                st.save(update_fields=['interval_minutes', 'updated_at'])
+            client.answer_callback_query(query_id, f'Interval saqlandi ✅')
+        elif sub == 'toggle':
+            st.enabled = not st.enabled
+            st.save(update_fields=['enabled', 'updated_at'])
+            client.answer_callback_query(query_id, 'Avto-skaner yoqildi ✅' if st.enabled else 'Avto-skaner o‘chirildi 🔴')
+        elif sub == 'scan':
+            client.answer_callback_query(query_id, 'Skaner yuborilmoqda…')
+            send_admin_scan(force=True)
+            st.refresh_from_db()
+        else:
+            client.answer_callback_query(query_id)
+        _edit_or_send(chat_id, message_id, settings_text(st), reply_markup=settings_keyboard(st))
+        return
+    client.answer_callback_query(query_id, 'Noma’lum tugma', show_alert=True)
+
+
+def _own_report_kind(user):
+    if user.is_superuser or user.role == 'superadmin':
+        return 'admin'
+    return {
+        'school_admin': 'school',
+        'teacher': 'class',
+        'student': 'my',
+        'parent': 'children',
+        'finance_admin': 'finance',
+    }.get(user.role, 'general')
+
+
+def handle_message(message):
+    message = message or {}
+    chat = message.get('chat') or {}
+    chat_id = chat.get('id')
+    raw_text = str(message.get('text') or '').strip()
+    if chat_id is None or not raw_text:
+        return
+    command = raw_text.split()[0].split('@')[0].lower() if raw_text.startswith('/') else ''
+
+    if command == '/cancel':
+        existed = _step_exists(chat_id)
+        _clear_step(chat_id)
+        client.send_message(chat_id, '❌ Kirish jarayoni bekor qilindi.\nQayta boshlash uchun /start bosing.' if existed else HELP_TEXT)
+        return
+    if not command and _handle_login_step(chat_id, raw_text, message.get('from')):
+        return
+
+    user = user_by_chat_id(chat_id)
+
+    if command in ('/start', '/login'):
+        if user is not None:
+            if command == '/login':
+                client.send_message(
+                    chat_id,
+                    f'✅ Siz allaqachon <b>{esc(user.display_name)}</b> sifatida kirgansiz ({esc(user.get_role_display())}).\n'
+                    'Boshqa akkaunt bilan kirish uchun avval /logout bosing.',
+                )
+            else:
+                client.send_message(chat_id, welcome_text(user), reply_markup=role_keyboard(user))
+            return
+        _start_login(chat_id)
+        return
+
+    if command == '/logout':
+        if user is not None:
+            from apps.accounts.models import User
+            User.objects.filter(pk=user.pk).update(telegram_chat_id='')
+            _clear_step(chat_id)
+            client.send_message(chat_id, '👋 <b>Botdan chiqdingiz.</b> Xayr!\nQayta kirish uchun /start bosing.')
+        else:
+            client.send_message(chat_id, 'Siz botda kirmagansiz.\n/start bilan kirishingiz mumkin.')
+        return
+
+    if user is None:
+        client.send_message(
+            chat_id,
+            '🔐 <b>Avval tizimga kiring.</b>\n/start bosing va loggingiz hamda parolingizni kiriting.',
+            reply_markup={'inline_keyboard': [[_btn('🚀 Kirish', 'login:start')]]},
+        )
+        return
+
+    is_super = user.is_superuser or user.role == 'superadmin'
+
+    if command in ('/menyu', '/menu'):
+        client.send_message(chat_id, welcome_text(user), reply_markup=role_keyboard(user))
+        return
+    if command == '/help':
+        client.send_message(chat_id, HELP_TEXT,
+                            reply_markup={'inline_keyboard': [[_btn('⬅️ Menyuga qaytish', 'menu:main')]]})
+        return
+    if command == '/ping':
+        client.send_message(chat_id, f'🏓 <b>Pong!</b> Bot tirik ✅\n🕐 {timezone.localtime().strftime("%H:%M:%S")}')
         return
     if command == '/platforma':
-        if user.is_superuser:
-            send_admin_scan()
+        if is_super:
+            send_admin_scan(force=True)
         else:
-            client.send_message(chat_id, 'Bu buyruq faqat platforma superadmini uchun.')
+            client.send_message(chat_id, '⛔️ Bu buyruq faqat platforma superadmini uchun.')
+        return
+    if command == '/sozlamalar':
+        if not is_super:
+            client.send_message(chat_id, '⛔️ Bot sozlamalari faqat superadmin uchun.')
+            return
+        from .models import TelegramBotSettings
+        st = TelegramBotSettings.get_solo()
+        client.send_message(chat_id, settings_text(st), reply_markup=settings_keyboard(st))
         return
     if command == '/hisobot':
-        if user.is_superuser:
-            send_admin_scan()
-        elif user.role == 'school_admin' and user.school:
-            report, chart = director_report_text(user.school)
-            notify_user(user, report, photo=chart, caption=report)
-        elif user.role == 'teacher':
-            report, chart = teacher_report_text(user)
-            notify_user(user, report, photo=chart, caption=report)
-        elif user.role == 'student':
-            report = student_result_text(user, since_hours=24 * 30) or 'So‘nggi 30 kunda yangi natija yo‘q.'
-            client.send_message(chat_id, report)
-        else:
-            client.send_message(chat_id, HELP_TEXT)
+        _send_report(chat_id, user, _own_report_kind(user))
         return
     if command == '/sinfim':
         if user.role == 'teacher':
-            report, chart = teacher_report_text(user)
-            notify_user(user, report, photo=chart, caption=report)
+            _send_report(chat_id, user, 'class')
         else:
-            client.send_message(chat_id, '“Sinfim” faqat ustozlar uchun.')
+            client.send_message(chat_id, '⛔️ “Sinfim” faqat ustozlar uchun.')
         return
     if command == '/natija':
-        if user.role == 'student':
-            report = student_result_text(user, since_hours=24 * 30) or 'Hali natijalar yo‘q.'
-            client.send_message(chat_id, report)
-        elif user.role == 'teacher':
-            report, chart = teacher_report_text(user)
-            notify_user(user, report, photo=chart, caption=report)
-        elif user.is_superuser or user.role == 'school_admin':
-            handle_message({**message, 'text': '/hisobot'})
-        else:
-            client.send_message(chat_id, HELP_TEXT)
+        _send_report(chat_id, user, _own_report_kind(user))
         return
-    client.send_message(chat_id, HELP_TEXT)
-
+    # Unknown command or plain text from a linked user: show the role menu.
+    client.send_message(chat_id, welcome_text(user), reply_markup=role_keyboard(user))
 
 # --------------------------------------------------------------------------
 # Polling + scheduler threads (started by `runserver` / run_telegram_bot)
@@ -329,6 +766,8 @@ def run_polling():
                 message = update.get('message') or {}
                 if message:
                     handle_message(message)
+                elif update.get('callback_query'):
+                    handle_callback_query(update)
             # Small pause so a failing network/token cannot spin a busy loop.
             time.sleep(1)
         except Exception as exc:  # keep the bot alive
@@ -345,7 +784,9 @@ def run_scheduler():
     while True:
         now = time.monotonic()
         try:
-            if now - last['admin'] >= admin_interval:
+            if now - last['admin'] >= 30:
+                # send_admin_scan() itself checks the DB interval/enabled
+                # flags (editable from the bot settings menu).
                 send_admin_scan()
                 last['admin'] = now
             if now - last['reports'] >= report_interval:

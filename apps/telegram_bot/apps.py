@@ -25,5 +25,8 @@ class TelegramBotConfig(AppConfig):
         from django.conf import settings
         if not (getattr(settings, 'TELEGRAM_ENABLED', False) and getattr(settings, 'TELEGRAM_BOT_TOKEN', '')):
             return
+        if getattr(settings, 'TELEGRAM_WEBHOOK_URL', ''):
+            # Production webhook is set: polling would conflict (409).
+            return
         from apps.telegram_bot.services import start_bot_threads
         start_bot_threads()

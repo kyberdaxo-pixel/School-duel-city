@@ -110,6 +110,7 @@ urlpatterns = [
     path('api/health/', health_view, name='health'),
     path('telegram/webhook/', telegram_views.telegram_webhook, name='telegram_webhook'),
     path('api/telegram/hourly/', telegram_views.telegram_cron_scan, name='telegram_cron_scan'),
+    path('api/telegram/setup-webhook/', telegram_views.telegram_setup_webhook, name='telegram_setup_webhook'),
 ]
 
 if settings.DEBUG:
