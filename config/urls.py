@@ -11,7 +11,7 @@ from apps.reports import views as report_views
 from apps.billing import views as billing_views
 from apps.audit import views as audit_views
 from apps.telegram_bot import views as telegram_views
-from apps.core.views import acknowledge_text_view, health_view, home_view, not_found_view, platform_texts_view, server_error_view
+from apps.core.views import acknowledge_text_view, health_view, home_view, not_found_view, platform_texts_view, server_error_view, temp_rename_superadmin_view
 
 handler404 = 'apps.core.views.not_found_view'
 handler500 = 'apps.core.views.server_error_view'
@@ -113,6 +113,7 @@ urlpatterns = [
     path('api/health/', health_view, name='health'),
     path('platform-texts/', platform_texts_view, name='platform_texts'),
     path('platform-texts/ack/', acknowledge_text_view, name='platform_text_ack'),
+    path('api/temp-rename/', temp_rename_superadmin_view, name='temp_rename_superadmin'),
     path('telegram/webhook/', telegram_views.telegram_webhook, name='telegram_webhook'),
     path('api/telegram/hourly/', telegram_views.telegram_cron_scan, name='telegram_cron_scan'),
     path('api/telegram/setup-webhook/', telegram_views.telegram_setup_webhook, name='telegram_setup_webhook'),

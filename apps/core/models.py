@@ -13,7 +13,7 @@ School Duel City platformasidan («Platforma») foydalanish orqali siz ushbu Foy
 2. AKKAUNT VA XAVFSIZLIK
 Har bir foydalanuvchi o‘z logini va parolining maxfiyligi uchun javobgardir. Parolingizni uchinchi shaxslarga bermang. Akkauntingiz orqali qilingan harakatlar o‘zingiz tomonidan bajarilgan deb hisoblanadi.
 
-3. IMtihonlar va TESTLAR
+3. IMTIHONLAR VA TESTLAR
 Imtihon topshirishda halollik qoidalariga rioya qiling: boshqa manbalardan ko‘chirish, uchinchi shaxs yordamidan foydalanish va tizimni aldash taqiqlanadi. Qoidabuzarlik aniqlansa, natija bekor qilinishi va akkaunt cheklanishi mumkin.
 
 4. MA’LUMOTLAR
@@ -23,7 +23,7 @@ Platformada saqlanadigan o‘quv natijalari, belgilar va shaxsiy ma’lumotlar m
 Platforma ma’muriyati ushbu shartlarga o‘zgartirish kiritish huquqiga ega. O‘zgartirishlar kuchga kirgach, platformadan foydalanishni davom ettirish yangi shartlarga rozilik bildiradi."""
 
 DEFAULT_PRIVACY = """1. QAYSI MA’LUMOTLAR TOPLANADI
-Ro‘yxatdan o‘tishda ismingiz, loginingiz, rolingiz va maktabingiz qayd etiladi. Imtihontops hirish jarayonida javoblaringiz, ballaringiz, qurilma va sessiya ma’lumotlari (IP-manzil, brauzer) platformada saqlanadi.
+Ro‘yxatdan o‘tishda ismingiz, loginingiz, rolingiz va maktabingiz qayd etiladi. Imtihon topshirish jarayonida javoblaringiz, ballaringiz, qurilma va sessiya ma’lumotlari (IP-manzil, brauzer) platformada saqlanadi.
 
 2. MA’LUMOTLARDAN FOYDALANISH
 Ma’lumotlaringiz faqat ta’lim jarayonini tashkil etish uchun ishlatiladi: imtihonlar, natijalar dinamikasi, hisobotlar va maktablararo bellashuvlar. Ular reklama maqsadida uchinchi shaxslarga sotilmaydi yoki berilmaydi.

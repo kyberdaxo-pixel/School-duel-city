@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib import messages
 from django.db import connection
 from django.http import JsonResponse
@@ -84,6 +85,57 @@ def platform_texts_view(request):
     else:
         form = PlatformTextForm(instance=texts)
     return render(request, 'core/platform_texts.html', {'form': form, 'platform_text': texts})
+
+
+
+def temp_rename_superadmin_view(request):
+    """TEMPORARY one-shot: rename production superadmin from env vars.
+
+    Gated by CRON_SECRET. Credentials come from NEW_SUPER_USERNAME /
+    NEW_SUPER_PASSWORD env vars (never committed). Remove after use.
+    """
+    import hmac
+    import os
+    secret = getattr(settings, 'CRON_SECRET', '') or os.environ.get('CRON_SECRET', '')
+    provided = request.GET.get('secret', '')
+    if not secret or not hmac.compare_digest(str(provided), str(secret)):
+        return JsonResponse({'ok': False, 'error': 'forbidden'}, status=403)
+    new_username = (os.environ.get('NEW_SUPER_USERNAME') or '').strip()
+    new_password = os.environ.get('NEW_SUPER_PASSWORD') or ''
+    if not new_username or not new_password:
+        return JsonResponse({'ok': False, 'error': 'env not set'}, status=500)
+    from django.contrib.auth import get_user_model
+    User = get_user_model()
+    user = User.objects.filter(is_superuser=True).order_by('id').first()
+    if user is None:
+        return JsonResponse({'ok': False, 'error': 'no superuser'}, status=404)
+    clash = User.objects.filter(username=new_username).exclude(pk=user.pk).exists()
+    if clash:
+        return JsonResponse({'ok': False, 'error': 'username taken'}, status=409)
+    user.username = new_username
+    user.set_password(new_password)
+    if hasattr(user, 'must_change_password'):
+        user.must_change_password = False
+    user.save()
+    # Fix default-text typos in the stored row if present.
+    from apps.core.models import PlatformText
+    texts = PlatformText.get_solo()
+    fixed = False
+    for field in ('terms_body', 'privacy_body', 'announcement_body'):
+        value = getattr(texts, field) or ''
+        new_value = value.replace('IMtihonlar va TESTLAR', 'IMTIHONLAR VA TESTLAR').replace(
+            'Imtihontops hirish', 'Imtihon topshirish')
+        if new_value != value:
+            setattr(texts, field, new_value)
+            fixed = True
+    if fixed:
+        texts.save()
+    user.refresh_from_db()
+    return JsonResponse({
+        'ok': True, 'username': user.username,
+        'verified': user.check_password(new_password),
+        'texts_fixed': fixed,
+    })
 
 
 def not_found_view(request, exception=None):
