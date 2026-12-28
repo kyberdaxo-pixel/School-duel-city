@@ -26,6 +26,10 @@ class BotNewCommandsTests(TestCase):
             username='bot_root', password='Test12345!', role='superadmin',
             is_superuser=True, is_staff=True, telegram_chat_id='502')
         now = timezone.now()
+        from apps.telegram_bot.models import TelegramBotSettings
+        _st = TelegramBotSettings.get_solo()
+        _st.require_backup = False
+        _st.save(update_fields=['require_backup'])
         self.old_exam = Exam.objects.create(
             school=self.school, academic_year=self.year, subject=self.subject,
             class_group=self.class_group, title='Bot eski imtihon',

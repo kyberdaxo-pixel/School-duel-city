@@ -6,6 +6,7 @@ from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.exams.cleanup import old_exams_qs, run_monthly_cleanup
+from apps.telegram_bot.models import TelegramBotSettings
 from apps.exams.models import Exam, Question, QuestionOption
 from apps.schools.models import AcademicYear, ClassGroup, School, Subject
 
@@ -42,6 +43,11 @@ class CleanupPdfBase(TestCase):
             class_group=self.class_group, title='Yangi imtihon',
             starts_at=now - timedelta(hours=1), ends_at=now + timedelta(days=1),
             status=Exam.Status.PUBLISHED, duration_minutes=60, created_by=self.teacher)
+        # Stage 5: backup gate is covered in telegram_bot.tests_backup;
+        # these tests exercise the reminder+delete flow with backup off.
+        st = TelegramBotSettings.get_solo()
+        st.require_backup = False
+        st.save(update_fields=['require_backup'])
 
 
 class CleanupTests(CleanupPdfBase):

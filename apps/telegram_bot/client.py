@@ -105,6 +105,57 @@ def send_photo(chat_id, photo_bytes, caption='', parse_mode='HTML', reply_markup
         return False
 
 
+def send_document(chat_id, data, filename, caption='', parse_mode='HTML'):
+    """Send a file (PDF/XLSX backup) to a channel/group chat (multipart)."""
+    if not chat_id or not bot_enabled() or not data:
+        return False
+    filename = str(filename or 'file.bin')
+    if filename.lower().endswith('.pdf'):
+        mime = 'application/pdf'
+    elif filename.lower().endswith(('.xlsx', '.xls')):
+        mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    else:
+        mime = 'application/octet-stream'
+    boundary = 'sdc' + uuid.uuid4().hex
+    body = io.BytesIO()
+
+    def field(name, value):
+        body.write(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode())
+
+    field('chat_id', str(chat_id))
+    if caption:
+        field('caption', str(caption)[:1000])
+    if parse_mode:
+        field('parse_mode', parse_mode)
+    body.write(
+        f'--{boundary}\r\nContent-Disposition: form-data; name="document"; filename="{filename}"\r\n'
+        f'Content-Type: {mime}\r\n\r\n'.encode()
+    )
+    body.write(data)
+    body.write(f'\r\n--{boundary}--\r\n'.encode())
+    request = urllib.request.Request(
+        _api_url('sendDocument'), data=body.getvalue(),
+        headers={'Content-Type': f'multipart/form-data; boundary={boundary}'}, method='POST',
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            result = json.loads(response.read().decode('utf-8'))
+        return bool(result.get('ok'))
+    except (urllib.error.URLError, ValueError, TimeoutError) as exc:
+        logger.warning('Telegram sendDocument failed: %s', exc)
+        return False
+
+
+def get_chat(chat_id):
+    """Resolve a chat (@username or numeric id) -> result dict or None."""
+    if not chat_id or not bot_enabled():
+        return None
+    result = _post_json('getChat', {'chat_id': str(chat_id)})
+    if result and result.get('ok'):
+        return result.get('result') or {}
+    return None
+
+
 def get_updates(offset=None, timeout=20):
     """Long-poll getUpdates. Returns (updates, next_offset)."""
     if not bot_enabled():

@@ -159,3 +159,19 @@ exams, seasons, duels and nizom (appeals) from the UI.
   the PDF link is included, then the exams are deleted (`POST /exams/cleanup/`,
   superadmin only; `/tozalash` in the bot; automatic from the cron tick).
 - Bot extras: `/imtihonlar`, `/savollar`, `/tozalash` (+ menu buttons).
+
+## Stage 5: pre-delete backup to Telegram channels/groups
+
+Before the monthly deletion, a **full-platform backup** (every exam, question
+and result — PDF + XLSX) is sent by the bot to every configured backup
+channel/group where the bot is admin:
+
+- Superadmin manages targets **from the bot**: ⚙️ Sozlamalar → 📦 Zaxira
+  kanallari → ➕ (send `@username` or chat ID), or `/zaxira_add @kanal`,
+  `/zaxira` lists them, 🗑 removes.
+- **Safety gate:** while `require_backup` is on (default, toggleable in bot
+  settings), if no channel is configured or sending fails (internet/Telegram
+  problem), the deletion is **aborted — nothing is deleted** — and a report
+  is sent to the superadmin's personal bot chat. After a successful backup
+  the usual reminders go out and old exams are deleted; the superadmin also
+  gets a success report.

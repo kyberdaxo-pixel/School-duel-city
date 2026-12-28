@@ -435,11 +435,23 @@ def exam_cleanup_view(request):
     """Superadmin: remind everyone + delete exams older than 30 days."""
     from apps.exams.cleanup import run_monthly_cleanup
     stats = run_monthly_cleanup(send_reminders=True)
-    if stats['deleted']:
+    if stats.get('aborted'):
+        reasons = {
+            'no_targets': 'zaxira kanali sozlanmagan — botdan ⚙️ Sozlamalar → 📦 Zaxira kanallari orqali qo‘shing',
+            'send_failed': 'zaxira kanalga yuborib bo‘lmadi (internet/Telegram xatosi)',
+            'build_failed': 'zaxira fayl yaratib bo‘lmadi',
+        }
+        messages.error(
+            request,
+            f"Tozalash TO‘XTATILDI — ma’lumotlar o‘chirilmaydi: {reasons.get(stats.get('reason', ''), 'zaxira muammosi')}. "
+            'Superadmin botiga hisobot yuborildi.',
+        )
+    elif stats['deleted']:
+        backup_part = f" Zaxira {stats.get('backup_sent', 0)} ta kanalga yuborildi." if stats.get('backup_sent') else ''
         messages.success(
             request,
             f"Tozalash bajarildi: {stats['exams']} ta imtihon ({stats['questions']} ta savol) "
-            f"o‘chirildi, {stats['reminded']} ta foydalanuvchiga bot orqali eslatma yuborildi.",
+            f"o‘chirildi, {stats['reminded']} ta foydalanuvchiga bot orqali eslatma yuborildi.{backup_part}",
         )
     else:
         messages.info(request, 'Tozalanadigan eski imtihonlar topilmadi (30 kundan eski imtihon yo‘q).')

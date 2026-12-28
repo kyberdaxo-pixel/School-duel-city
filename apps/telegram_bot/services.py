@@ -309,7 +309,8 @@ def cron_tick():
         )
         if due and old_exams_qs().exists():
             stats = run_monthly_cleanup(send_reminders=True)
-            TelegramBotSettings.objects.filter(pk=st.pk).update(last_cleanup_at=timezone.now())
+            if not stats.get('aborted'):
+                TelegramBotSettings.objects.filter(pk=st.pk).update(last_cleanup_at=timezone.now())
             summary['cleanup'] = stats
         else:
             summary['cleanup'] = {'skipped': True}
@@ -334,6 +335,8 @@ HELP_TEXT = (
     '/imtihonlar — so‘nggi imtihonlar ro‘yxati\n'
     '/savollar — savollar banki va PDF yuklash havolasi\n'
     '/tozalash — superadmin: eski imtihonlarni o‘chirish (PDF eslatma bilan)\n'
+    '/zaxira — superadmin: zaxira kanallari ro‘yxati\n'
+    '/zaxira_add @kanal — superadmin: zaxira kanali qo‘shish\n'
     '/logout — botdan chiqish\n'
     '/help — yordam'
 )
@@ -562,14 +565,21 @@ def _send_report(chat_id, user, kind):
 
 
 def settings_text(st):
-    from .models import interval_label
+    from .models import TelegramBackupTarget, interval_label
     status = '🟢 <b>Yoqilgan</b>' if st.enabled else '🔴 <b>O‘chirilgan</b>'
     last = st.last_scan_at.strftime('%d.%m.%Y · %H:%M') if st.last_scan_at else 'hali yuborilmagan'
+    targets_count = TelegramBackupTarget.objects.filter(is_active=True).count()
+    backup_line = (
+        '🛡 Zaxira: <b>majburiy</b> (yuborib bo‘lmasa — o‘chirish to‘xtaydi)'
+        if st.require_backup else '🛡 Zaxira: <b>ixtiyoriy</b>'
+    )
     return (
         '⚙️ <b>Bot sozlamalari</b> <i>(faqat superadmin)</i>\n\n'
         f'📊 Avto-skaner: {status}\n'
         f'⏱ Interval: <b>{interval_label(st.interval_minutes)}</b>\n'
-        f'🕐 Oxirgi skaner: {last}\n\n'
+        f'🕐 Oxirgi skaner: {last}\n'
+        f'📦 Zaxira kanallari: <b>{targets_count} ta</b>\n'
+        f'{backup_line}\n\n'
         'Intervalni tanlang 👇'
     )
 
@@ -587,6 +597,8 @@ def settings_keyboard(st):
         rows.append(row)
     rows.append([_btn('🔴 O‘chirish' if st.enabled else '🟢 Yoqish', 'settings:toggle')])
     rows.append([_btn('🔄 Hozir skanerlash', 'settings:scan')])
+    rows.append([_btn('📦 Zaxira kanallari', 'backup:open')])
+    rows.append([_btn('🛡 Zaxira majburiy: HA' if st.require_backup else '🛡 Zaxira majburiy: YO‘Q', 'settings:backup_toggle')])
     rows.append([_btn('⬅️ Menyuga qaytish', 'menu:main')])
     return {'inline_keyboard': rows}
 
@@ -654,19 +666,114 @@ def run_cleanup_now():
     from apps.exams.cleanup import run_monthly_cleanup
     from .models import TelegramBotSettings
     stats = run_monthly_cleanup(send_reminders=True)
-    TelegramBotSettings.objects.filter(pk=1).update(last_cleanup_at=timezone.now())
+    if not stats.get('aborted'):
+        TelegramBotSettings.objects.filter(pk=1).update(last_cleanup_at=timezone.now())
     return stats
 
 
 def cleanup_result_text(stats):
+    if stats.get('aborted'):
+        reasons = {
+            'no_targets': '📦 Zaxira kanali sozlanmagan! ⚙️ Sozlamalar → 📦 Zaxira kanallari orqali qo‘shing.',
+            'send_failed': '📦 Zaxira kanalga yuborib bo‘lmadi (internet/Telegram xatosi?).',
+            'build_failed': '📦 Zaxira fayl yaratib bo‘lmadi.',
+        }
+        return (
+            '⚠️ <b>Tozalash TO‘XTATILDI — ma’lumotlar o‘chirilmaydi!</b>\n\n'
+            f"🧹 Imtihonlar: {stats.get('exams', 0)} ta topilgan edi.\n"
+            f"{reasons.get(stats.get('reason', ''), '📦 Zaxira muammosi.')}\n"
+            'Muammo hal bo‘lgach /tozalash qayta bosing.'
+        )
     if not stats.get('deleted'):
         return '🧹 <b>Tozalash:</b> o‘chiriladigan eski imtihonlar topilmadi (30 kundan eski imtihon yo‘q).'
+    backup_line = f"📦 Zaxira yuborildi: <b>{stats.get('backup_sent', 0)} ta</b> kanalga (PDF + XLSX)\n" if stats.get('backup_sent') else ''
     return (
         '🧹 <b>Tozalash bajarildi</b>\n\n'
+        f'{backup_line}'
         f"🗑 O‘chirildi: <b>{stats['exams']} ta</b> imtihon ({stats['questions']} ta savol)\n"
         f"📩 Eslatma yuborildi: <b>{stats['reminded']} ta</b> foydalanuvchiga (superadmin, direktorlar, ustozlar)\n"
         'Savol banki yangilandi ✅'
     )
+
+
+def backup_targets_text():
+    from .models import TelegramBackupTarget
+    targets = list(TelegramBackupTarget.objects.order_by('id'))
+    if not targets:
+        return (
+            '📦 <b>Zaxira kanallari</b>\n\n'
+            'Hali hech qanday kanal/guruh qo‘shilmagan.\n\n'
+            'Avval botni kerakli <b>kanal/guruhga admin</b> qiling, keyin ➕ tugmasi '
+            'yoki <code>/zaxira_add @kanal</code> orqali qo‘shing.\n\n'
+            '⚠️ Kanal bo‘lmasa, oylik tozalash <b>to‘xtaydi</b> (ma’lumot o‘chirilmaydi) '
+            'va sizga hisobot keladi.'
+        )
+    lines = [f'📦 <b>Zaxira kanallari</b> ({len(targets)} ta)\n']
+    for t in targets:
+        state = '' if t.is_active else ' <i>(o‘chiq)</i>'
+        lines.append(f'• {esc(t.title or t.chat_id)} — <code>{esc(t.chat_id)}</code>{state}')
+    lines.append('\n🗑 tugmasi kanalni ro‘yxatdan olib tashlaydi. Yangi qo‘shish uchun ➕ bosing.')
+    return '\n'.join(lines)
+
+
+def backup_targets_keyboard():
+    from .models import TelegramBackupTarget
+    rows = []
+    for t in TelegramBackupTarget.objects.order_by('id'):
+        label = (t.title or t.chat_id)[:28]
+        rows.append([_btn(f'🗑 {label}', f'backup:del:{t.pk}')])
+    rows.append([_btn('➕ Kanal/guruh qo‘shish', 'backup:add')])
+    rows.append([_btn('⚙️ Sozlamalarga qaytish', 'settings:open')])
+    return {'inline_keyboard': rows}
+
+
+def _add_backup_target(chat_id, raw_value, user):
+    from .models import TelegramBackupTarget
+    candidate = (str(raw_value or '').strip().split() or [''])[0]
+    valid = (
+        (candidate.startswith('@') and len(candidate) > 2
+         and all(ch.isalnum() or ch == '_' for ch in candidate[1:]))
+        or (candidate.lstrip('-').isdigit() and len(candidate) >= 5)
+    )
+    if not valid:
+        client.send_message(
+            chat_id,
+            '❌ Noto‘g‘ri format. <b>@username</b> (masalan @meningkanalim) '
+            'yoki <b>chat ID</b> (-100...) yuboring.',
+        )
+        return None
+    title = ''
+    try:
+        info = client.get_chat(candidate)
+        if info:
+            title = str(info.get('title') or info.get('username') or '')[:255]
+    except Exception:
+        title = ''
+    target, created = TelegramBackupTarget.objects.update_or_create(
+        chat_id=candidate,
+        defaults={'title': title, 'is_active': True, 'created_by': user},
+    )
+    label = esc(target.title or target.chat_id)
+    client.send_message(
+        chat_id,
+        ('✅ Qo‘shildi: ' if created else '✅ Yangilandi: ') + f'<b>{label}</b>\n'
+        f'Endi oylik tozalashdan oldin zaxira shu yerga ham yuboriladi 📦',
+        reply_markup=backup_targets_keyboard(),
+    )
+    return target
+
+
+def _consume_backup_step(chat_id, raw_text, user):
+    """If superadmin was asked to send a backup target, consume the text."""
+    from .models import BackupTargetStep
+    step = BackupTargetStep.objects.filter(chat_id=str(chat_id)).first()
+    if step is None:
+        return False
+    BackupTargetStep.objects.filter(chat_id=str(chat_id)).delete()
+    if not step.is_fresh():
+        return False
+    _add_backup_target(chat_id, raw_text, user)
+    return True
 
 
 def handle_callback_query(update):
@@ -732,6 +839,10 @@ def handle_callback_query(update):
         elif sub == 'toggle':
             st.enabled = not st.enabled
             st.save(update_fields=['enabled', 'updated_at'])
+        elif sub == 'backup_toggle':
+            st.require_backup = not st.require_backup
+            st.save(update_fields=['require_backup', 'updated_at'])
+            client.answer_callback_query(query_id, 'Zaxira majburiy yoqildi 🛡' if st.require_backup else 'Zaxira ixtiyoriy qilindi')
             client.answer_callback_query(query_id, 'Avto-skaner yoqildi ✅' if st.enabled else 'Avto-skaner o‘chirildi 🔴')
         elif sub == 'scan':
             client.answer_callback_query(query_id, 'Skaner yuborilmoqda…')
@@ -756,6 +867,31 @@ def handle_callback_query(update):
         stats = run_cleanup_now()
         _edit_or_send(chat_id, message_id, cleanup_result_text(stats),
                       reply_markup={'inline_keyboard': [[_btn('⬅️ Menyuga qaytish', 'menu:main')]]})
+        return
+    if action == 'backup':
+        if not is_super:
+            client.answer_callback_query(query_id, '⛔️ Bu amal faqat superadmin uchun.', show_alert=True)
+            return
+        from .models import BackupTargetStep, TelegramBackupTarget
+        sub = parts[1] if len(parts) > 1 else 'open'
+        if sub == 'add':
+            BackupTargetStep.objects.update_or_create(chat_id=str(chat_id))
+            client.answer_callback_query(query_id)
+            _edit_or_send(
+                chat_id, message_id,
+                '📦 <b>Yangi zaxira kanali/guruhi</b>\n\n'
+                'Kanal/guruhning <b>@username</b> sini yoki <b>chat ID</b> sini yozib yuboring.\n\n'
+                'Misol: <code>@meningkanalim</code> yoki <code>-1001234567890</code>\n\n'
+                '⚠️ Bot o‘sha kanal/guruhda <b>admin</b> bo‘lishi kerak!',
+                reply_markup={'inline_keyboard': [[_btn('⬅️ Ro‘yxatga qaytish', 'backup:open')]]},
+            )
+            return
+        if sub == 'del' and len(parts) > 2:
+            TelegramBackupTarget.objects.filter(pk=parts[2]).delete()
+            client.answer_callback_query(query_id, 'O‘chirildi 🗑')
+        else:
+            client.answer_callback_query(query_id)
+        _edit_or_send(chat_id, message_id, backup_targets_text(), reply_markup=backup_targets_keyboard())
         return
     client.answer_callback_query(query_id, 'Noma’lum tugma', show_alert=True)
 
@@ -784,6 +920,8 @@ def handle_message(message):
     if command == '/cancel':
         existed = _step_exists(chat_id)
         _clear_step(chat_id)
+        from .models import BackupTargetStep
+        BackupTargetStep.objects.filter(chat_id=str(chat_id)).delete()
         client.send_message(chat_id, '❌ Kirish jarayoni bekor qilindi.\nQayta boshlash uchun /start bosing.' if existed else HELP_TEXT)
         return
     if not command and _handle_login_step(chat_id, raw_text, message.get('from')):
@@ -879,6 +1017,24 @@ def handle_message(message):
         stats = run_cleanup_now()
         client.send_message(chat_id, cleanup_result_text(stats),
                             reply_markup={'inline_keyboard': [[_btn('⬅️ Menyuga qaytish', 'menu:main')]]})
+        return
+    if command == '/zaxira':
+        if not is_super:
+            client.send_message(chat_id, '⛔️ Bu buyruq faqat platforma superadmini uchun.')
+            return
+        client.send_message(chat_id, backup_targets_text(), reply_markup=backup_targets_keyboard())
+        return
+    if command == '/zaxira_add':
+        if not is_super:
+            client.send_message(chat_id, '⛔️ Bu buyruq faqat platforma superadmini uchun.')
+            return
+        raw_parts = raw_text.split(None, 1)
+        if len(raw_parts) < 2 or not raw_parts[1].strip():
+            client.send_message(chat_id, '📦 <b>Zaxira kanali qo‘shish</b>\n\nFormat: <code>/zaxira_add @kanal</code> yoki <code>/zaxira_add -1001234567890</code>\nBot o‘sha kanalda admin bo‘lishi kerak.')
+            return
+        _add_backup_target(chat_id, raw_parts[1], user)
+        return
+    if not command and is_super and _consume_backup_step(chat_id, raw_text, user):
         return
     # Unknown command or plain text from a linked user: show the role menu.
     client.send_message(chat_id, welcome_text(user), reply_markup=role_keyboard(user))
