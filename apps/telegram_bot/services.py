@@ -690,7 +690,9 @@ def cleanup_result_text(stats):
     return (
         '🧹 <b>Tozalash bajarildi</b>\n\n'
         f'{backup_line}'
-        f"🗑 O‘chirildi: <b>{stats['exams']} ta</b> imtihon ({stats['questions']} ta savol)\n"
+        f"🗑 Savollar o‘chirildi: <b>{stats['exams']} ta</b> imtihondagi {stats['questions']} ta savol\n"
+        f"📊 Natijalar saqlandi: <b>{stats.get('results_kept', 0)} ta</b> urinish (bal/foiz)\n"
+        f"🧹 Loglar tozalandi: <b>{stats.get('logs_cleaned', 0)} ta</b> yozuv\n"
         f"📩 Eslatma yuborildi: <b>{stats['reminded']} ta</b> foydalanuvchiga (superadmin, direktorlar, ustozlar)\n"
         'Savol banki yangilandi ✅'
     )

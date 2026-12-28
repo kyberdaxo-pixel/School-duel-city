@@ -72,9 +72,11 @@ class CleanupTests(CleanupPdfBase):
         self.assertEqual({c for c, _ in sent}, {'111', '222', '333'})
         for _chat, text in sent:
             self.assertIn('PDF', text)
-        self.assertFalse(Exam.objects.filter(pk=self.old_exam.pk).exists())
+        # Stage 6: exam + results stay, only questions are deleted
+        self.assertTrue(Exam.objects.filter(pk=self.old_exam.pk).exists())
         self.assertTrue(Exam.objects.filter(pk=self.fresh_exam.pk).exists())
         self.assertEqual(Question.objects.filter(exam_id=self.old_exam.pk).count(), 0)
+        self.assertEqual(Question.objects.filter(exam_id=self.fresh_exam.pk).count(), 0)
 
     def test_cleanup_no_old_exams(self):
         Exam.objects.filter(pk=self.old_exam.pk).delete()
@@ -111,4 +113,6 @@ class BankPdfTests(CleanupPdfBase):
         self.client.force_login(self.root)
         response = self.client.post('/exams/cleanup/')
         self.assertEqual(response.status_code, 302)
-        self.assertFalse(Exam.objects.filter(pk=self.old_exam.pk).exists())
+        # exam stays (results kept), its questions are gone
+        self.assertTrue(Exam.objects.filter(pk=self.old_exam.pk).exists())
+        self.assertEqual(Question.objects.filter(exam_id=self.old_exam.pk).count(), 0)

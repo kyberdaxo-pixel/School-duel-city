@@ -72,6 +72,7 @@ class BackupGateTests(BackupCleanupBase):
         self.assertTrue(stats['aborted'])
         self.assertEqual(stats['reason'], 'no_targets')
         self.assertTrue(Exam.objects.filter(pk=self.old_exam.pk).exists())
+        self.assertEqual(Question.objects.filter(exam_id=self.old_exam.pk).count(), 1)
         texts = [t for _c, t, _kw in sent]
         self.assertTrue(any('TO‘XTATILDI' in t for t in texts))
         self.assertTrue(any(c == '502' for c, _t, _kw in sent))
@@ -92,7 +93,9 @@ class BackupGateTests(BackupCleanupBase):
         self.assertEqual(stats['backup_sent'], 1)
         self.assertEqual(len(docs), 2)
         self.assertTrue(all(c == '@zahirakanal' for c, _f in docs))
-        self.assertFalse(Exam.objects.filter(pk=self.old_exam.pk).exists())
+        # Stage 6: exam remains, questions deleted
+        self.assertTrue(Exam.objects.filter(pk=self.old_exam.pk).exists())
+        self.assertEqual(Question.objects.filter(exam_id=self.old_exam.pk).count(), 0)
 
     def test_send_failure_aborts_deletion(self):
         TelegramBackupTarget.objects.create(chat_id='-100999', title='Guruh')
@@ -103,6 +106,7 @@ class BackupGateTests(BackupCleanupBase):
         self.assertTrue(stats['aborted'])
         self.assertEqual(stats['reason'], 'send_failed')
         self.assertTrue(Exam.objects.filter(pk=self.old_exam.pk).exists())
+        self.assertEqual(Question.objects.filter(exam_id=self.old_exam.pk).count(), 1)
 
     def test_require_backup_off_allows_deletion(self):
         st = TelegramBotSettings.get_solo()
@@ -113,7 +117,8 @@ class BackupGateTests(BackupCleanupBase):
             stats = run_monthly_cleanup(send_reminders=True)
         self.assertFalse(stats['aborted'])
         self.assertTrue(stats['deleted'])
-        self.assertFalse(Exam.objects.filter(pk=self.old_exam.pk).exists())
+        self.assertTrue(Exam.objects.filter(pk=self.old_exam.pk).exists())
+        self.assertEqual(Question.objects.filter(exam_id=self.old_exam.pk).count(), 0)
 
 
 class BackupBotFlowTests(BackupCleanupBase):
@@ -158,3 +163,48 @@ class BackupBotFlowTests(BackupCleanupBase):
         text = services.cleanup_result_text({'aborted': True, 'reason': 'no_targets', 'exams': 3})
         self.assertIn('o‘chirilmaydi', text)
         self.assertIn('Zaxira kanallari', text)
+
+
+from apps.audit.models import AuditLog
+from apps.audit.services import append_audit, verify_chain
+from apps.exams.models import ExamAttempt, ExamEvent
+
+
+class ResultsKeptAndLogsCleanedTests(BackupCleanupBase):
+    def test_questions_deleted_results_kept_logs_cleaned(self):
+        st = TelegramBotSettings.get_solo()
+        st.require_backup = False
+        st.save(update_fields=['require_backup'])
+        attempt = ExamAttempt.objects.create(
+            exam=self.old_exam, student=self.student, max_score=1)
+        attempt.score = 1
+        attempt.save(update_fields=['score'])
+        event = ExamEvent.objects.create(
+            attempt=attempt, event_type=ExamEvent.EventType.TAB_SWITCH)
+        ExamEvent.objects.filter(pk=event.pk).update(
+            created_at=timezone.now() - timedelta(days=45))
+        old_log = append_audit(actor=self.root, action='exam.deleted', description='eski')
+        AuditLog.objects.filter(pk=old_log.pk).update(
+            created_at=timezone.now() - timedelta(days=45))
+        fresh_log = append_audit(actor=self.root, action='exam.created', description='yangi')
+
+        with patch.object(client, 'send_message', return_value=True):
+            stats = run_monthly_cleanup(send_reminders=False)
+
+        self.assertTrue(stats['deleted'])
+        self.assertEqual(stats['results_kept'], 1)
+        self.assertGreaterEqual(stats['logs_cleaned'], 2)
+        # questions gone, exam + attempt + score remain
+        self.assertEqual(Question.objects.filter(exam_id=self.old_exam.pk).count(), 0)
+        self.assertTrue(Exam.objects.filter(pk=self.old_exam.pk).exists())
+        attempt.refresh_from_db()
+        self.assertEqual(int(attempt.score), 1)
+        # junk logs cleaned, fresh audit log kept, chain still verifies
+        self.assertFalse(ExamEvent.objects.filter(pk=event.pk).exists())
+        self.assertFalse(AuditLog.objects.filter(pk=old_log.pk).exists())
+        self.assertTrue(AuditLog.objects.filter(pk=fresh_log.pk).exists())
+        self.assertTrue(verify_chain())
+        # second run: nothing left to clean (exam has no questions anymore)
+        with patch.object(client, 'send_message', return_value=True):
+            stats2 = run_monthly_cleanup(send_reminders=False)
+        self.assertFalse(stats2['deleted'])

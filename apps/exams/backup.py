@@ -192,6 +192,23 @@ def build_platform_backup_xlsx(exams=None):
             ])
     _style_sheet(ws3)
 
+    # Sheet 4: audit logs that are about to be pruned by the monthly cleanup
+    # (sent to the backup channels together with questions/results).
+    from datetime import timedelta
+    from apps.audit.models import AuditLog
+    cutoff = timezone.now() - timedelta(days=30)
+    ws4 = workbook.create_sheet('Loglar')
+    ws4.append(['Sana', 'Amal', 'Aktor', 'Maktab', 'Obyekt', 'Tavsif', 'IP'])
+    for log in AuditLog.objects.filter(created_at__lt=cutoff).select_related('actor', 'school').order_by('id'):
+        ws4.append([
+            log.created_at.strftime('%d.%m.%Y %H:%M') if log.created_at else '',
+            log.action, log.actor.username if log.actor else '',
+            log.school.name if log.school else '',
+            f'{log.object_type}#{log.object_id}' if log.object_type else '',
+            log.description or '', str(log.ip_address or ''),
+        ])
+    _style_sheet(ws4)
+
     output = BytesIO()
     workbook.save(output)
     return output.getvalue()

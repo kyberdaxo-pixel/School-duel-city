@@ -175,3 +175,15 @@ channel/group where the bot is admin:
   is sent to the superadmin's personal bot chat. After a successful backup
   the usual reminders go out and old exams are deleted; the superadmin also
   gets a success report.
+
+## Stage 6: cleanup deletes questions + junk logs only (results kept)
+
+The monthly cleanup no longer deletes whole exams. For exams older than
+30 days it deletes **only their questions** (options/per-question answers
+cascade) plus junk logs — exam events older than 30 days, audit-log
+entries older than 30 days (hash chain re-anchored so verification still
+passes), stale telegram steps and expired sessions. **Exam rows, attempts,
+scores and percentages stay forever.** The pre-delete backup (PDF + XLSX,
+including a "Loglar" sheet with the audit entries being pruned) is still
+sent to the configured Telegram channels/groups first, and the safety
+gate (abort + report to superadmin) is unchanged.

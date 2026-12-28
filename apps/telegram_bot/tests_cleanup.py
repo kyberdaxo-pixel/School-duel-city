@@ -35,6 +35,8 @@ class BotNewCommandsTests(TestCase):
             class_group=self.class_group, title='Bot eski imtihon',
             starts_at=now - timedelta(days=41), ends_at=now - timedelta(days=40),
             status=Exam.Status.LOCKED, duration_minutes=60, created_by=self.teacher)
+        from apps.exams.models import Question
+        Question.objects.create(exam=self.old_exam, text='Bot savoli?', kind='single', points=1)
 
     def test_imtihonlar_command(self):
         with patch.object(client, 'send_message') as send:
@@ -65,7 +67,9 @@ class BotNewCommandsTests(TestCase):
 
         with patch.object(client, 'send_message', side_effect=recorder) as send:
             services.handle_message({'chat': {'id': 502}, 'text': '/tozalash'})
-        self.assertFalse(Exam.objects.filter(pk=self.old_exam.pk).exists())
+        # Stage 6: exam stays, questions deleted (results kept)
+        self.assertTrue(Exam.objects.filter(pk=self.old_exam.pk).exists())
+        self.assertEqual(self.old_exam.questions.count(), 0)
         texts = [c.args[1] for c in send.call_args_list if len(c.args) > 1]
         self.assertTrue(any('Tozalash bajarildi' in t for t in texts))
 

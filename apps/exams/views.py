@@ -450,8 +450,10 @@ def exam_cleanup_view(request):
         backup_part = f" Zaxira {stats.get('backup_sent', 0)} ta kanalga yuborildi." if stats.get('backup_sent') else ''
         messages.success(
             request,
-            f"Tozalash bajarildi: {stats['exams']} ta imtihon ({stats['questions']} ta savol) "
-            f"o‘chirildi, {stats['reminded']} ta foydalanuvchiga bot orqali eslatma yuborildi.{backup_part}",
+            f"Tozalash bajarildi: {stats['exams']} ta imtihonning {stats['questions']} ta savoli o‘chirildi; "
+            f"{stats.get('results_kept', 0)} ta natija (bal/foiz) saqlanib qoldi; "
+            f"{stats.get('logs_cleaned', 0)} ta keraksiz log tozalandi; "
+            f"{stats['reminded']} ta foydalanuvchiga bot orqali eslatma yuborildi.{backup_part}",
         )
     else:
         messages.info(request, 'Tozalanadigan eski imtihonlar topilmadi (30 kundan eski imtihon yo‘q).')

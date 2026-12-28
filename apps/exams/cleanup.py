@@ -16,10 +16,11 @@ import logging
 import os
 from datetime import timedelta
 
-from django.db.models import Q
+from django.db import transaction
+from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 
-from apps.exams.models import Exam
+from apps.exams.models import Exam, Question
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +51,8 @@ def old_exams_qs(now=None):
     return (
         Exam.objects.exclude(status__in=[Exam.Status.DRAFT, Exam.Status.REVIEW])
         .filter(Q(ends_at__lt=cutoff) | Q(ends_at__isnull=True, created_at__lt=cutoff))
+        .annotate(has_questions=Exists(Question.objects.filter(exam=OuterRef('pk'))))
+        .filter(has_questions=True)
         .select_related('school', 'subject')
     )
 
@@ -74,14 +77,15 @@ def cleanup_recipients(exams):
 def _reminder_text(exams_count, questions_count, backup_sent=False):
     text = (
         "🧹 <b>Eski imtihonlar tozalanmoqda</b>\n\n"
-        f"Oxirgi {RETENTION_DAYS} kundan eski <b>{exams_count} ta imtihon</b> "
-        f"(<b>{questions_count} ta savol</b>) bazadan o‘chiriladi.\n\n"
+        f"Oxirgi {RETENTION_DAYS} kundan eski <b>{exams_count} ta imtihonning savollari</b> "
+        f"(<b>{questions_count} ta savol</b>) o‘chiriladi.\n\n"
+        "📌 <b>Natijalar, foizlar va ballar saqlanib qoladi</b> — ular o‘chirilmaydi.\n\n"
         "⚠️ Savollarni yo‘qotmaslik uchun <b>1 tugma bilan PDFda yuklab oling</b>:\n"
         f"{bank_pdf_url()}\n"
     )
     if backup_sent:
         text += "\n📦 To‘liq platforma zaxirasi (PDF + XLSX) admin kanaliga yuborildi.\n"
-    text += "\nKeyin eski imtihonlar o‘chiriladi va savol banki yangilanib turadi."
+    text += "\nSavol banki yangilanib turadi, natijalar tarixi esa qolaveradi."
     return text
 
 
@@ -153,6 +157,66 @@ def _send_backup_to_targets(targets, expiring_count):
     return ok, failed, ''
 
 
+def _clean_junk_logs():
+    """Delete unnecessary logs older than the retention window.
+
+    Covers: exam events (tab switches etc.), audit-log entries (hash
+    chain is re-anchored afterwards so verification still passes),
+    stale telegram login/backup steps and expired sessions.
+    Returns the total number of deleted rows.
+    """
+    now = timezone.now()
+    cutoff = now - timedelta(days=RETENTION_DAYS)
+    total = 0
+
+    from apps.exams.models import ExamEvent
+    qs = ExamEvent.objects.filter(created_at__lt=cutoff)
+    total += qs.count()
+    qs.delete()
+
+    from apps.telegram_bot.models import BackupTargetStep, TelegramLoginStep
+    stale = now - timedelta(days=1)
+    for model in (TelegramLoginStep, BackupTargetStep):
+        qs = model.objects.filter(updated_at__lt=stale)
+        total += qs.count()
+        qs.delete()
+
+    try:
+        from django.contrib.sessions.models import Session
+        qs = Session.objects.filter(expire_date__lt=now)
+        total += qs.count()
+        qs.delete()
+    except Exception:
+        pass
+
+    # Audit log: prune old head, then re-anchor the hash chain.
+    try:
+        from apps.audit.models import AuditLog
+        from apps.audit.services import _entry_from_log, _hash_entry
+        old_count = AuditLog.objects.filter(created_at__lt=cutoff).count()
+        if old_count:
+            with transaction.atomic():
+                remaining = list(
+                    AuditLog.objects.order_by('id').select_for_update()
+                )
+                kept = [log for log in remaining if log.created_at >= cutoff]
+                AuditLog.objects.filter(created_at__lt=cutoff).delete()
+                previous_hash = ''
+                for log in kept:
+                    entry = _entry_from_log(log)
+                    entry['previous_hash'] = previous_hash
+                    new_hash = _hash_entry(entry)
+                    if log.previous_hash != previous_hash or log.hash != new_hash:
+                        log.previous_hash = previous_hash
+                        log.hash = new_hash
+                        log.save(update_fields=['previous_hash', 'hash'])
+                    previous_hash = log.hash
+            total += old_count
+    except Exception:
+        logger.warning('Audit log pruning failed', exc_info=True)
+    return total
+
+
 def run_monthly_cleanup(send_reminders=True, require_backup=None):
     """Backup (if required) -> remind -> delete old exams.
 
@@ -164,7 +228,7 @@ def run_monthly_cleanup(send_reminders=True, require_backup=None):
     base = {
         'exams': 0, 'questions': 0, 'reminded': 0, 'deleted': False,
         'aborted': False, 'reason': '', 'backup_sent': 0, 'backup_failed': [],
-        'reported': 0,
+        'reported': 0, 'results_kept': 0, 'logs_cleaned': 0,
     }
     if not exams:
         return base
@@ -240,12 +304,18 @@ def run_monthly_cleanup(send_reminders=True, require_backup=None):
         except Exception:
             pass
 
-    # --- Stage 3: delete -----------------------------------------------------
+    # --- Stage 3: delete QUESTIONS + junk logs (results stay) ---------------
+    from apps.exams.models import ExamAttempt
     ids = [e.pk for e in exams]
-    Exam.objects.filter(pk__in=ids).delete()
+    results_kept = ExamAttempt.objects.filter(exam_id__in=ids).count()
+    # Questions (options + per-question answers cascade); Exam rows,
+    # attempts, scores and percentages are KEPT untouched.
+    Question.objects.filter(exam_id__in=ids).delete()
+    logs_cleaned = _clean_junk_logs()
     base.update({
         'exams': len(exams), 'questions': questions_count,
         'reminded': reminded, 'deleted': True,
+        'results_kept': results_kept, 'logs_cleaned': logs_cleaned,
     })
     if required and backup_sent:
         failed_part = ''
@@ -254,7 +324,9 @@ def run_monthly_cleanup(send_reminders=True, require_backup=None):
         base['reported'] = _report_to_superadmins(
             "✅ <b>Oylik tozalash bajarildi</b>\n\n"
             f"📦 Zaxira (PDF + XLSX) {backup_sent} ta kanal/guruhga yuborildi.{failed_part}\n"
-            f"🗑 O‘chirildi: {len(exams)} ta imtihon ({questions_count} ta savol)\n"
+            f"🗑 Savollar o‘chirildi: {len(exams)} ta imtihondagi {questions_count} ta savol\n"
+            f"📊 Natijalar saqlanib qoldi: {results_kept} ta urinish (bal/foiz)\n"
+            f"🧹 Keraksiz loglar tozalandi: {logs_cleaned} ta yozuv\n"
             f"📩 Eslatma yuborildi: {reminded} ta foydalanuvchiga"
         )
     return base
