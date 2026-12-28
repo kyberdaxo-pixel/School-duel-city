@@ -99,6 +99,14 @@ The test suite covers tenant isolation, grading, automatic submission, the 95% r
    GRANT USAGE, CREATE ON SCHEMA public TO sdc_app;
    ```
 
+   Supabase's `ensure_rls` event trigger auto-enables row-level security on
+   every new public table and breaks Django DDL run as a non-owner role, so
+   disable it once from the SQL editor:
+
+   ```sql
+   ALTER EVENT TRIGGER ensure_rls DISABLE;
+   ```
+
    Then set on Vercel:
    `DATABASE_URL=postgresql://sdc_app.<project-ref>:<password>@aws-1-<region>.pooler.supabase.com:6543/postgres?sslmode=require`
 
