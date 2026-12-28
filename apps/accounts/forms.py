@@ -199,7 +199,7 @@ class ProfileChangeRequestForm(forms.Form):
 
 
 class UserImportForm(forms.Form):
-    file = forms.FileField(label='CSV yoki XLSX fayl', help_text='username, first_name, last_name, role, email ustunalari kerak')
+    file = forms.FileField(label='CSV yoki XLSX fayl', help_text='username, password, first_name, last_name, role, class_name, subjects, email — tayyor login/parollar ham bo‘lishi mumkin')
     school = forms.ModelChoiceField(label='Maktab', queryset=School.objects.all(), required=False)
     default_password = forms.CharField(label='Barcha uchun vaqtinchalik parol (ixtiyoriy)', widget=forms.PasswordInput, required=False, help_text='Bo‘sh qoldirilsa, har bir akkaunt uchun alohida parol generatsiya qilinadi.')
 

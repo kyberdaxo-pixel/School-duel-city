@@ -365,3 +365,20 @@ def exam_event_view(request, exam_id):
     attempt.save(update_fields=['tab_switches'])
     ExamEvent.objects.create(attempt=attempt, event_type=ExamEvent.EventType.TAB_SWITCH, metadata={'ip': client_ip(request)})
     return JsonResponse({'ok': True, 'tab_switches': attempt.tab_switches})
+
+
+@role_required('superadmin', 'school_admin', 'teacher')
+@require_POST
+def exam_delete_view(request, exam_id):
+    """Delete an exam with its questions/attempts (staff of the same school)."""
+    exam = get_object_or_404(Exam, pk=exam_id)
+    if not request.user.is_superuser:
+        if exam.school_id != request.user.school_id:
+            raise PermissionDenied
+        if request.user.role == 'teacher' and exam.created_by_id != request.user.pk and not request.user.teacher_assignments.filter(subject_id=exam.subject_id).exists():
+            raise PermissionDenied
+    title = exam.title
+    record_audit(request, 'exam.deleted', exam, f'Imtihon o‘chirildi: {title}')
+    exam.delete()
+    messages.success(request, f'“{title}” imtihoni o‘chirildi.')
+    return redirect('exams')

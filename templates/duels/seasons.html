@@ -1,0 +1,10 @@
+{% extends 'base.html' %}{% load ui %}
+{% block title %}Mavsumlar{% endblock %}
+{% block page_title %}Liga mavsumlari{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h2>Liga mavsumlari</h2><p>Superadmin mavsum qo‘shadi, faollashtiradi va o‘chiradi. Faqat bitta mavsum bir vaqtda faol bo‘ladi.</p></div><div class="heading-actions"><a class="button" href="{% url 'duels' %}">Bellashuvlarga</a><a class="button button-primary" href="{% url 'season_create' %}">{% icon 'plus' %} Mavsum qo‘shish</a></div></div>
+<section class="card"><div class="table-wrap"><table class="data-table"><thead><tr><th>Mavsum</th><th>Davomiylik</th><th>Holat</th><th>Bellashuvlar</th><th>Amallar</th></tr></thead><tbody>
+{% for season in seasons %}<tr><td><strong>{{ season.name }}</strong></td><td>{{ season.start_date|date:'d M Y' }} – {{ season.end_date|date:'d M Y' }}</td><td><span class="badge {% if season.status == 'active' %}badge-success{% elif season.status == 'completed' %}badge{% endif %}">{{ season.get_status_display }}</span></td><td class="tabular">{{ season.duel_count }}</td><td><div class="button-row">{% if season.status != 'active' %}<form method="post" action="{% url 'season_activate' season.id %}">{% csrf_token %}<button class="button button-small button-primary" type="submit">Faollashtirish</button></form>{% endif %}<a class="button button-small" href="{% url 'season_update' season.id %}">{% icon 'edit' %} Tahrirlash</a><form method="post" action="{% url 'season_delete' season.id %}" data-confirm="Mavsum o‘chirilsinmi? Bellashuvlar o‘z joyida qoladi.">{% csrf_token %}<button class="button button-small button-danger" type="submit">O‘chirish</button></form></div></td></tr>
+{% empty %}<tr><td colspan="5"><div class="empty-state"><h3>Mavsumlar yo‘q</h3><p>«Mavsum qo‘shish» bilan birinchisini yarating.</p></div></td></tr>{% endfor %}
+</tbody></table></div></section>
+{% endblock %}

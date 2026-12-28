@@ -372,60 +372,59 @@ def user_reset_password(request, user_id):
 
 @role_required('superadmin', 'school_admin')
 def import_users_view(request):
-    form = UserImportForm(request.POST or None)
+    """Excel/CSV import with ready logins/passwords (per-row safe)."""
+    from django.http import HttpResponse
+    form = UserImportForm(request.POST or None, request.FILES or None)
     if not request.user.is_superuser:
         form.fields['school'].queryset = form.fields['school'].queryset.filter(pk=request.user.school_id)
         form.fields['school'].initial = request.user.school
         form.fields['school'].disabled = True
-    imported = []
+    imported = []  # (user, password, generated)
     errors = []
     if request.method == 'POST' and form.is_valid():
+        from .excel_import import import_user_rows, parse_user_rows
         uploaded = form.cleaned_data['file']
         school = request.user.school if not request.user.is_superuser else form.cleaned_data.get('school')
         if not school:
             errors.append('Import uchun maktab tanlang.')
-        try:
-            if uploaded.name.lower().endswith('.xlsx'):
-                from openpyxl import load_workbook
-                workbook = load_workbook(io.BytesIO(uploaded.read()), read_only=True, data_only=True)
-                rows = list(workbook.active.iter_rows(values_only=True))
-                headers = [str(value or '').strip() for value in rows[0]]
-                data = [dict(zip(headers, row)) for row in rows[1:]]
-            else:
-                data = list(csv.DictReader(io.StringIO(uploaded.read().decode('utf-8-sig'))))
-            for index, row in enumerate(data, start=2):
-                username = str(row.get('username') or '').strip()
-                if not username:
-                    errors.append(f'{index}-qatorda username bo‘sh.')
-                    continue
-                role = str(row.get('role') or 'student').strip()
-                allowed_roles = roles_for_actor(request.user)
-                if role not in allowed_roles:
-                    errors.append(f'{index}-qatorda rol noto‘g‘ri: {role}')
-                    continue
-                if User.objects.filter(username__iexact=username).exists():
-                    errors.append(f'{index}-qatorda {username} allaqachon mavjud.')
-                    continue
-                password = str(row.get('password') or '').strip() or form.cleaned_data.get('default_password') or secrets.token_urlsafe(12) + '!'
-                try:
-                    validate_password(password)
-                except DjangoValidationError as exc:
-                    errors.append(f'{index}-qatorda parol talabga mos emas: {"; ".join(exc.messages)}')
-                    continue
-                user = User(
-                    username=username,
-                    first_name=str(row.get('first_name') or '').strip(),
-                    last_name=str(row.get('last_name') or '').strip(),
-                    email=str(row.get('email') or '').strip(),
-                    role=role, school=school, must_change_password=True,
-                )
-                user.set_password(password)
-                user.save()
-                imported.append((user.username, password))
-                record_audit(request, 'user.imported', user, 'CSV/XLSX import')
-        except Exception as exc:
-            errors.append(str(exc))
+        else:
+            rows, parse_errors = parse_user_rows(uploaded)
+            errors.extend(parse_errors)
+            imported, import_messages = import_user_rows(
+                rows, school=school, actor=request.user,
+                default_password=form.cleaned_data.get('default_password') or '',
+            )
+            errors.extend(import_messages)
+            for user, _password, _generated in imported:
+                record_audit(request, 'user.imported', user, 'Excel/CSV import (tayyor login/parol)')
+            if imported:
+                messages.success(request, f'{len(imported)} foydalanuvchi bazaga qo‘shildi.')
     return render(request, 'accounts/import_users.html', {'form': form, 'imported': imported, 'errors': errors})
+
+
+@role_required('superadmin', 'school_admin', 'teacher')
+def import_template_view(request):
+    """Downloadable ready-made Excel template for user import."""
+    from django.http import HttpResponse
+    from .excel_import import build_import_template
+    content = build_import_template('users')
+    response = HttpResponse(content, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    response['Content-Disposition'] = 'attachment; filename="sdc_user_import_template.xlsx"'
+    return response
+
+
+@role_required('superadmin')
+@require_POST
+def user_delete_view(request, user_id):
+    """Permanent delete — superadmin only (cannot delete own account)."""
+    user = get_object_or_404(User, pk=user_id)
+    if user.pk == request.user.pk:
+        messages.error(request, 'O‘z akkauntingizni o‘chira olmaysiz.')
+        return redirect('user_detail', user_id=user.pk)
+    record_audit(request, 'user.deleted', user, f'Foydalanuvchi butunlay o‘chirildi: {user.username}')
+    user.delete()
+    messages.success(request, 'Foydalanuvchi butunlay o‘chirildi.')
+    return redirect('users')
 
 
 def _valid_setup_code(user, code):

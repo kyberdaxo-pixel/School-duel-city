@@ -86,3 +86,38 @@ The test suite covers tenant isolation, grading, automatic submission, the 95% r
 - Use HTTPS and a strong `SECRET_KEY` in production; set `DEBUG=0` and a strict `ALLOWED_HOSTS` list.
 - Invitation codes are single-use and expiring. Public registration is not enabled.
 - Password reset tokens are hashed, short-lived and single-use. Password changes increment `token_version` and invalidate other sessions.
+
+## Production deployment (Supabase + Vercel)
+
+1. Create a Supabase project ("Schools duels city"). The app connects as a
+   dedicated PostgreSQL role through the Supabase pooler (serverless-safe):
+   create the role once in the Supabase SQL editor, e.g.
+
+   ```sql
+   CREATE ROLE sdc_app LOGIN PASSWORD '<strong-password>';
+   GRANT CONNECT ON DATABASE postgres TO sdc_app;
+   GRANT USAGE, CREATE ON SCHEMA public TO sdc_app;
+   ```
+
+   Then set on Vercel:
+   `DATABASE_URL=postgresql://sdc_app.<project-ref>:<password>@aws-1-<region>.pooler.supabase.com:6543/postgres?sslmode=require`
+
+2. Deploy to Vercel as project **schoolsduelcity** (`api/index.py` WSGI
+   entrypoint + `vercel.json`; static files via WhiteNoise after
+   `collectstatic`). Required environment variables: `DATABASE_URL`,
+   `SECRET_KEY`, `DEBUG=0`, `ALLOWED_HOSTS=*`, `AUTO_MIGRATE=1`
+   (migrations run once per cold start), `CRON_SECRET` (cron endpoint),
+   and the optional `SUPABASE_URL` / `SUPABASE_ANON_KEY` /
+   `SUPABASE_SERVICE_ROLE_KEY` / `TELEGRAM_*` / `TELEGRAM_WEBHOOK_SECRET`.
+3. Telegram on Vercel: run
+   `python manage.py set_telegram_webhook --url https://schoolsduelcity.vercel.app/telegram/webhook/`
+   (the hourly admin scan runs via the `/api/telegram/hourly/` cron
+   endpoint — daily on the Vercel Hobby plan, set the schedule to
+   `0 * * * *` in `vercel.json` for hourly on Pro; local `runserver`
+   keeps the hourly scheduler threads).
+
+Excel import notes: directors import users at `/users/import/` (ready
+logins/passwords are honoured, downloaded template available), teachers
+import students of their class at `/sinfim/` — one bad row never blocks
+the rest. Superadmin can permanently delete schools, users, classes,
+exams, seasons, duels and nizom (appeals) from the UI.

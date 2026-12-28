@@ -109,3 +109,12 @@ def get_updates(offset=None, timeout=20):
     if next_offset is not None:
         next_offset = int(next_offset) + 1
     return updates, next_offset
+
+
+def set_webhook(url, secret_token=''):
+    """Register the serverless webhook (works on Vercel)."""
+    payload = {'url': url, 'allowed_updates': ['message']}
+    if secret_token:
+        payload['secret_token'] = secret_token
+    result = _post_json('setWebhook', payload)
+    return bool(result and result.get('ok'))

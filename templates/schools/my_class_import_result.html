@@ -2,13 +2,13 @@
 {% block title %}Import natijasi{% endblock %}
 {% block page_title %}Import{% endblock %}
 {% block content %}
-<div class="page-heading"><div><h2>{{ class_group.name }} — import natijasi</h2><p>Yaratilgan o‘quvchilar va ularning avtomatik parollari (faqat bir marta ko‘rinadi).</p></div><a class="button" href="{% url 'my_class' %}?class={{ class_group.id }}">Sinfga qaytish</a></div>
-{% if errors %}<section class="card card-padded" style="margin-bottom:18px"><h3 style="margin-top:0" class="text-primary">Xatolar</h3><ul class="muted small">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></section>{% endif %}
+<div class="page-heading"><div><h2>{{ class_group.name }} — import natijasi</h2><p>Yaratilgan o‘quvchilar va ularning parollari (faqat bir marta ko‘rinadi). Xatoli qatorlar o‘tkazib yuborilgan, qolganlari bazada.</p></div><div class="heading-actions"><a class="button" href="{% url 'my_class_import_template' %}">{% icon 'download' %} Shablon</a><a class="button" href="{% url 'my_class' %}?class={{ class_group.id }}">Sinfga qaytish</a></div></div>
+{% if errors %}<section class="card card-padded" style="margin-bottom:18px"><h3 style="margin-top:0" class="text-primary">Eslatma va xatolar ({{ errors|length }})</h3>{% for e in errors %}<p class="field-error">{{ e }}</p>{% endfor %}</section>{% endif %}
 <section class="card">
-  <div class="card-header"><div><h3>Yaratilgan o‘quvchilar ({{ created|length }})</h3></div></div>
-  <div class="table-wrap"><table class="data-table"><thead><tr><th>O‘quvchi</th><th>Login</th><th>Vaqtinchalik parol</th></tr></thead><tbody>
-  {% for student, password in created %}<tr><td><strong>{{ student.display_name }}</strong></td><td>@{{ student.username }}</td><td><strong class="text-primary">{{ password }}</strong></td></tr>
-  {% empty %}<tr><td colspan="3" class="muted">Hech kim yaratilmadi.</td></tr>{% endfor %}
+  <div class="card-header"><div><h3>✓ Bazaga qo‘shildi ({{ created|length }})</h3></div><span class="badge badge-success">{{ created|length }} o‘quvchi</span></div>
+  <div class="table-wrap"><table class="data-table"><thead><tr><th>O‘quvchi</th><th>Login</th><th>Parol</th><th>Manba</th></tr></thead><tbody>
+  {% for student, password, generated in created %}<tr><td><strong>{{ student.display_name }}</strong></td><td>@{{ student.username }}</td><td><strong class="text-primary">{{ password }}</strong></td><td>{% if generated %}<span class="badge">Avto-generatsiya</span>{% else %}<span class="badge badge-success">Fayldan</span>{% endif %}</td></tr>
+  {% empty %}<tr><td colspan="4" class="muted">Hech kim yaratilmadi — faylni yuqoridagi shablonga qarab tekshirib, qayta yuklang.</td></tr>{% endfor %}
   </tbody></table></div>
 </section>
 {% endblock %}

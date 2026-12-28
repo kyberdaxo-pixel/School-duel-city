@@ -22,6 +22,8 @@ SECRET_KEY = os.environ.get('SECRET_KEY', 'django-insecure-school-duel-city-deve
 DEBUG = os.environ.get('DEBUG', '1').lower() in {'1', 'true', 'yes'}
 _default_hosts = '*' if DEBUG else 'localhost,127.0.0.1'
 ALLOWED_HOSTS = [h.strip() for h in os.environ.get('ALLOWED_HOSTS', _default_hosts).split(',') if h.strip()]
+if '.vercel.app' not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append('.vercel.app')  # Vercel preview/production subdomains
 
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -44,6 +46,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -87,15 +90,22 @@ def _database_from_url(url):
     if parsed.scheme not in {'postgres', 'postgresql', 'postgresql+psycopg'}:
         raise ValueError('DATABASE_URL must be a PostgreSQL or sqlite URL')
     query = parse_qs(parsed.query)
+    host = query.get('host', [parsed.hostname or '127.0.0.1'])[0]
+    options = {'connect_timeout': 10, 'prepare_threshold': None}
+    sslmode = query.get('sslmode', [None])[0] or os.environ.get('DB_SSLMODE', '')
+    if not sslmode and ('supabase' in host or 'pooler' in host):
+        sslmode = 'require'  # Supabase always requires TLS
+    if sslmode:
+        options['sslmode'] = sslmode
     return {
         'ENGINE': 'django.db.backends.postgresql',
         'NAME': unquote(parsed.path.lstrip('/')),
         'USER': unquote(parsed.username or 'postgres'),
         'PASSWORD': unquote(parsed.password or ''),
-        'HOST': query.get('host', [parsed.hostname or '127.0.0.1'])[0],
+        'HOST': host,
         'PORT': str(query.get('port', [parsed.port or 5432])[0]),
-        'CONN_MAX_AGE': 60,
-        'OPTIONS': {'connect_timeout': 10},
+        'CONN_MAX_AGE': 0 if os.environ.get('VERCEL') else 60,
+        'OPTIONS': options,
     }
 
 
@@ -118,8 +128,9 @@ else:
         'PASSWORD': os.environ.get('POSTGRES_PASSWORD', ''),
         'HOST': os.environ.get('POSTGRES_HOST', '127.0.0.1'),
         'PORT': os.environ.get('POSTGRES_PORT', '5432'),
-        'CONN_MAX_AGE': 60,
-        'OPTIONS': {'connect_timeout': 10},
+        'CONN_MAX_AGE': 0 if os.environ.get('VERCEL') else 60,
+        'OPTIONS': {'connect_timeout': 10, 'prepare_threshold': None,
+                    **({'sslmode': os.environ.get('DB_SSLMODE')} if os.environ.get('DB_SSLMODE') else {})},
     }}
 
 AUTH_USER_MODEL = 'accounts.User'
@@ -192,6 +203,15 @@ TELEGRAM_ADMIN_SCAN_INTERVAL = int(os.environ.get('TELEGRAM_ADMIN_SCAN_INTERVAL'
 TELEGRAM_REPORT_INTERVAL = int(os.environ.get('TELEGRAM_REPORT_INTERVAL', '3600'))
 TELEGRAM_STUDENT_INTERVAL = int(os.environ.get('TELEGRAM_STUDENT_INTERVAL', '3600'))
 TELEGRAM_POLL_TIMEOUT = int(os.environ.get('TELEGRAM_POLL_TIMEOUT', '20'))
+
+TELEGRAM_WEBHOOK_SECRET = os.environ.get('TELEGRAM_WEBHOOK_SECRET', '')
+TELEGRAM_WEBHOOK_URL = os.environ.get('TELEGRAM_WEBHOOK_URL', '')
+CRON_SECRET = os.environ.get('CRON_SECRET', '')
+# Vercel/serverless: apply migrations on first request (see api/index.py).
+AUTO_MIGRATE = os.environ.get('AUTO_MIGRATE', '').lower() in {'1', 'true', 'yes'}
+CSRF_TRUSTED_ORIGINS = [o.strip() for o in os.environ.get('CSRF_TRUSTED_ORIGINS', '').split(',') if o.strip()]
+if 'https://*.vercel.app' not in CSRF_TRUSTED_ORIGINS:
+    CSRF_TRUSTED_ORIGINS.append('https://*.vercel.app')
 
 # Keep the development preview usable on Arena's proxy hosts while allowing a
 # strict host list in production.

@@ -5,7 +5,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
@@ -91,7 +91,8 @@ def season_create_view(request):
     if request.method == 'POST' and form.is_valid():
         season = form.save()
         record_audit(request, 'duel.season_created', season, 'Liga mavsumi yaratildi')
-        return redirect('duels')
+        messages.success(request, 'Mavsum yaratildi.')
+        return redirect('seasons')
     return render(request, 'schools/form.html', {'form': form, 'title': 'Yangi liga mavsumi'})
 
 
@@ -250,3 +251,70 @@ def diploma_view(request, duel_id, school_id):
     if school.id not in (duel.challenger_school_id, duel.opponent_school_id):
         raise PermissionDenied
     return diploma_pdf(duel, school)
+
+
+@role_required('superadmin')
+def seasons_view(request):
+    """Superadmin: manage league seasons (create/edit/activate/delete)."""
+    seasons = LeagueSeason.objects.annotate(duel_count=Count('duels')).order_by('-start_date')
+    return render(request, 'duels/seasons.html', {'seasons': seasons})
+
+
+@role_required('superadmin')
+def season_update_view(request, season_id):
+    season = get_object_or_404(LeagueSeason, pk=season_id)
+    form = LeagueSeasonForm(request.POST or None, instance=season)
+    if request.method == 'POST' and form.is_valid():
+        form.save()
+        if season.status == LeagueSeason.Status.ACTIVE:
+            LeagueSeason.objects.exclude(pk=season.pk).filter(status=LeagueSeason.Status.ACTIVE).update(status=LeagueSeason.Status.COMPLETED)
+        record_audit(request, 'duel.season_updated', season, f'Mavsum tahrirlandi: {season.name}')
+        messages.success(request, 'Mavsum saqlandi.')
+        return redirect('seasons')
+    return render(request, 'schools/form.html', {'form': form, 'title': 'Mavsumni tahrirlash'})
+
+
+@role_required('superadmin')
+@require_POST
+def season_activate_view(request, season_id):
+    season = get_object_or_404(LeagueSeason, pk=season_id)
+    LeagueSeason.objects.filter(status=LeagueSeason.Status.ACTIVE).exclude(pk=season.pk).update(status=LeagueSeason.Status.COMPLETED)
+    season.status = LeagueSeason.Status.ACTIVE
+    season.save(update_fields=['status'])
+    record_audit(request, 'duel.season_activated', season, f'Mavsum faollashtirildi: {season.name}')
+    messages.success(request, f'“{season.name}” faol mavsum bo‘ldi.')
+    return redirect('seasons')
+
+
+@role_required('superadmin')
+@require_POST
+def season_delete_view(request, season_id):
+    season = get_object_or_404(LeagueSeason, pk=season_id)
+    name = season.name
+    season.delete()  # duels keep working: season FK is SET_NULL
+    record_audit(request, 'duel.season_deleted', None, f'Mavsum o‘chirildi: {name}')
+    messages.success(request, f'“{name}” mavsumi o‘chirildi.')
+    return redirect('seasons')
+
+
+@role_required('superadmin')
+@require_POST
+def duel_delete_view(request, duel_id):
+    duel = get_object_or_404(Duel, pk=duel_id)
+    name = duel.name
+    record_audit(request, 'duel.deleted', duel, f'Bellashuv o‘chirildi: {name}')
+    duel.delete()
+    messages.success(request, f'“{name}” bellashuvi o‘chirildi.')
+    return redirect('duels')
+
+
+@role_required('superadmin')
+@require_POST
+def appeal_delete_view(request, appeal_id):
+    """Superadmin can delete any nizom (appeal)."""
+    appeal = get_object_or_404(DuelAppeal, pk=appeal_id)
+    duel_id = appeal.duel_id
+    record_audit(request, 'duel.appeal_deleted', appeal, 'Nizom o‘chirildi')
+    appeal.delete()
+    messages.success(request, 'Nizom o‘chirildi.')
+    return redirect('duel_detail', duel_id=duel_id)

@@ -50,6 +50,7 @@
       <div class="stack" style="gap:10px">
         <form method="post" action="{% url 'user_reset_password' target_user.id %}" data-confirm="Yangi avtomatik parol yaratilsinmi?">{% csrf_token %}<button class="button button-block" type="submit">{% icon 'lock' %} Yangi parol generatsiya qilish</button></form>
         <form method="post" action="{% url 'user_toggle' target_user.id %}" data-confirm="Akkaunt holatini o‘zgartirmoqchimisiz?">{% csrf_token %}<button class="button button-block {% if target_user.is_active %}button-danger{% endif %}" type="submit">{% if target_user.is_active %}Akkauntni bloklash{% else %}Akkauntni ochish{% endif %}</button></form>
+{% if user.is_superuser %}<form method="post" action="{% url 'user_delete' target_user.id %}" data-confirm="Foydalanuvchi butunlay o‘chirilsinmi? Bu amal qaytarib bo‘lmaydi.">{% csrf_token %}<button class="button button-block button-danger" type="submit">{% icon 'close' %} Butunlay o‘chirish (superadmin)</button></form>{% endif %}
         <a class="button button-block" href="{% url 'audit' %}?action=user">{% icon 'shield' %} Bu foydalanuvchi loglari</a>
       </div>
     </section>

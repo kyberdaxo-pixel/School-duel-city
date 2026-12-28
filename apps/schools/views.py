@@ -212,15 +212,53 @@ def school_settings_view(request):
 
 @role_required('superadmin', 'school_admin')
 def class_create_view(request):
-    school = _school(request)
-    form = ClassGroupForm(request.POST or None, school=school)
+    preselected = None
+    if request.user.is_superuser and request.GET.get('school'):
+        preselected = get_object_or_404(School, pk=request.GET['school'])
+    elif not request.user.is_superuser:
+        preselected = request.user.school
+    form = ClassGroupForm(request.POST or None, actor=request.user, school=preselected)
     if request.method == 'POST' and form.is_valid():
         obj = form.save(commit=False)
-        obj.school = school
+        # Directors are pinned to their own school whatever was posted.
+        if not request.user.is_superuser:
+            obj.school = request.user.school
         obj.save()
-        record_audit(request, 'school.class_created', obj, f'Sinf yaratildi: {obj.name}')
-        return redirect('school_detail', school_id=school.id)
-    return render(request, 'schools/form.html', {'form': form, 'title': 'Yangi sinf', 'school': school})
+        record_audit(request, 'school.class_created', obj, f'Sinf yaratildi: {obj.name} ({obj.grade}-sinf) · {obj.school.name}')
+        messages.success(request, f'{obj.school.name}da {obj.grade}-sinf “{obj.name}” yaratildi.')
+        return redirect('school_detail', school_id=obj.school_id)
+    return render(request, 'schools/class_form.html', {'form': form, 'title': 'Yangi sinf qo‘shish', 'school': preselected})
+
+
+@role_required('superadmin', 'school_admin')
+@require_POST
+def class_delete_view(request, class_id):
+    class_group = get_object_or_404(ClassGroup, pk=class_id)
+    if not request.user.is_superuser and class_group.school_id != request.user.school_id:
+        raise PermissionDenied
+    from django.db.models import ProtectedError
+    school_id = class_group.school_id
+    name = class_group.name
+    try:
+        class_group.delete()
+    except ProtectedError:
+        messages.error(request, f'“{name}” sinfini o‘chirib bo‘lmaydi — unga imtihonlar biriktirilgan. Avval imtihonlarni o‘chiring.')
+        return redirect('school_detail', school_id=school_id)
+    record_audit(request, 'school.class_deleted', None, f'Sinf o‘chirildi: {name}')
+    messages.success(request, f'“{name}” sinfi o‘chirildi.')
+    return redirect('school_detail', school_id=school_id)
+
+
+@role_required('superadmin')
+@require_POST
+def school_delete_view(request, school_id):
+    """Superadmin can delete any school with all of its data."""
+    school = get_object_or_404(School, pk=school_id)
+    name = school.name
+    record_audit(request, 'school.deleted', school, f'Maktab butunlay o‘chirildi: {name}')
+    school.delete()
+    messages.success(request, f'“{name}” maktabi va uning ma’lumotlari o‘chirildi.')
+    return redirect('schools')
 
 
 @role_required('superadmin', 'school_admin')
@@ -436,6 +474,7 @@ def my_class_add_student(request):
 @login_required
 @require_POST
 def my_class_import(request):
+    """Teacher imports students of his class from Excel (ready logins/passwords ok)."""
     class_group = _teacher_class_or_404(request, request.POST.get('class_group'))
     uploaded = request.FILES.get('file')
     created = []
@@ -443,30 +482,31 @@ def my_class_import(request):
     if uploaded is None:
         errors.append('Fayl tanlanmagan.')
     else:
-        rows, errors = parse_student_rows(uploaded)
-        from apps.accounts.models import User as AccountUser
-        from apps.accounts.services import create_user_with_password
-        for row in rows:
-            username = row['username'] or None
-            if username and AccountUser.objects.filter(username__iexact=username).exists():
-                errors.append(f"{row['first_name']}: login {username} band.")
-                continue
-            student, password = create_user_with_password(
-                username=username, first_name=row['first_name'], last_name=row['last_name'],
-                email=row['email'], role='student', school=class_group.school,
-            )
-            Enrollment.objects.update_or_create(
-                student=student, academic_year=class_group.academic_year,
-                defaults={'class_group': class_group, 'is_active': True},
-            )
-            created.append((student, password))
+        from apps.accounts.excel_import import import_user_rows, parse_user_rows
+        rows, parse_errors = parse_user_rows(uploaded)
+        errors.extend(parse_errors)
+        created, import_messages = import_user_rows(
+            rows, school=class_group.school, fixed_class=class_group, fixed_role='student')
+        errors.extend(import_messages)
         if created:
             record_audit(request, 'class.students_imported', class_group,
-                         f'{len(created)} o‘quvchi import qilindi ({class_group.name})')
+                         f'{len(created)} o‘quvchi Exceldan import qilindi ({class_group.name})')
     return render(request, 'schools/my_class_import_result.html', {
         'class_group': class_group, 'created': created, 'errors': errors,
         'students': class_students(class_group),
     })
+
+
+@login_required
+def my_class_import_template(request):
+    if not (request.user.is_superuser or request.user.role in ('teacher', 'school_admin')):
+        raise PermissionDenied
+    from django.http import HttpResponse
+    from apps.accounts.excel_import import build_import_template
+    response = HttpResponse(build_import_template('students'),
+                            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    response['Content-Disposition'] = 'attachment; filename="sdc_student_import_template.xlsx"'
+    return response
 
 
 def _visible_student_for_teacher(request, student_id):

@@ -10,6 +10,7 @@ from apps.duels import views as duel_views
 from apps.reports import views as report_views
 from apps.billing import views as billing_views
 from apps.audit import views as audit_views
+from apps.telegram_bot import views as telegram_views
 from apps.core.views import health_view, home_view, not_found_view, server_error_view
 
 handler404 = 'apps.core.views.not_found_view'
@@ -37,6 +38,7 @@ urlpatterns = [
     path('sinfim/', school_views.my_class_view, name='my_class'),
     path('sinfim/students/add/', school_views.my_class_add_student, name='my_class_add_student'),
     path('sinfim/import/', school_views.my_class_import, name='my_class_import'),
+    path('sinfim/import-template.xlsx/', school_views.my_class_import_template, name='my_class_import_template'),
     path('sinfim/report.xlsx/', school_views.class_report_xlsx_view, name='class_report_xlsx'),
     path('sinfim/report.pdf/', school_views.class_report_pdf_view, name='class_report_pdf'),
     path('sinfim/students/<int:student_id>/', school_views.my_class_student_view, name='my_class_student'),
@@ -50,6 +52,8 @@ urlpatterns = [
     path('enrollments/<int:enrollment_id>/toggle/', school_views.enrollment_toggle_view, name='enrollment_toggle'),
     path('settings/', school_views.school_settings_view, name='school_settings'),
     path('classes/create/', school_views.class_create_view, name='class_create'),
+    path('classes/<int:class_id>/delete/', school_views.class_delete_view, name='class_delete'),
+    path('schools/<int:school_id>/delete/', school_views.school_delete_view, name='school_delete'),
     path('classes/<int:class_id>/promote/', school_views.class_promote_view, name='class_promote'),
     path('classes/<int:class_id>/archive/', school_views.graduate_archive_view, name='graduate_archive'),
     path('subjects/create/', school_views.subject_create_view, name='subject_create'),
@@ -62,12 +66,15 @@ urlpatterns = [
     path('users/<int:user_id>/toggle/', account_views.user_toggle, name='user_toggle'),
     path('users/<int:user_id>/reset-password/', account_views.user_reset_password, name='user_reset_password'),
     path('users/import/', account_views.import_users_view, name='import_users'),
+    path('users/import/template.xlsx/', account_views.import_template_view, name='import_template'),
+    path('users/<int:user_id>/delete/', account_views.user_delete_view, name='user_delete'),
     path('invitations/create/', account_views.invitation_create_view, name='invitation_create'),
     path('register/<str:code>/', account_views.register_view, name='register'),
     path('exams/', exam_views.exams_view, name='exams'),
     path('exams/create/', exam_views.exam_create_view, name='exam_create'),
     path('exams/<int:exam_id>/', exam_views.exam_detail_view, name='exam_detail'),
     path('exams/<int:exam_id>/edit/', exam_views.exam_update_view, name='exam_update'),
+    path('exams/<int:exam_id>/delete/', exam_views.exam_delete_view, name='exam_delete'),
     path('exams/<int:exam_id>/status/', exam_views.exam_status_view, name='exam_status'),
     path('exams/<int:exam_id>/questions/create/', exam_views.question_create_view, name='question_create'),
     path('exams/<int:exam_id>/take/', exam_views.exam_take_view, name='exam_take'),
@@ -78,6 +85,12 @@ urlpatterns = [
     path('duels/city/', duel_views.duel_city_view, name='duel_city'),
     path('duels/create/', duel_views.duel_create_view, name='duel_create'),
     path('duels/seasons/create/', duel_views.season_create_view, name='season_create'),
+    path('duels/seasons/', duel_views.seasons_view, name='seasons'),
+    path('duels/seasons/<int:season_id>/edit/', duel_views.season_update_view, name='season_update'),
+    path('duels/seasons/<int:season_id>/activate/', duel_views.season_activate_view, name='season_activate'),
+    path('duels/seasons/<int:season_id>/delete/', duel_views.season_delete_view, name='season_delete'),
+    path('duels/<int:duel_id>/delete/', duel_views.duel_delete_view, name='duel_delete'),
+    path('duels/appeals/<int:appeal_id>/delete/', duel_views.appeal_delete_view, name='appeal_delete'),
     path('duels/<int:duel_id>/', duel_views.duel_detail_view, name='duel_detail'),
     path('duels/<int:duel_id>/result/', duel_views.duel_result_view, name='duel_result'),
     path('duels/<int:duel_id>/appeal/', duel_views.duel_appeal_view, name='duel_appeal'),
@@ -95,6 +108,8 @@ urlpatterns = [
     path('audit/', audit_views.audit_view, name='audit'),
     path('audit/verify/', audit_views.audit_verify_view, name='audit_verify'),
     path('api/health/', health_view, name='health'),
+    path('telegram/webhook/', telegram_views.telegram_webhook, name='telegram_webhook'),
+    path('api/telegram/hourly/', telegram_views.telegram_cron_scan, name='telegram_cron_scan'),
 ]
 
 if settings.DEBUG:

@@ -8,6 +8,13 @@
   <div class="welcome-date"><strong>{% now 'd' %}</strong><span>{% now 'F Y' %}</span></div>
   {% if user.is_superuser or user.role == 'school_admin' or user.role == 'teacher' %}<a class="button" href="{% url 'exam_create' %}">{% icon 'plus' %} Yangi imtihon</a>{% endif %}
 </section>
+{% if user.is_superuser or user.role == 'school_admin' or user.role == 'teacher' %}
+<section class="card card-padded" style="margin-bottom:20px"><div class="button-row" style="justify-content:space-between"><strong>Tezkor amallar</strong><span class="muted small">Eng ko‘p ishlatiladigan bo‘limlar</span></div><div class="button-row" style="margin-top:12px">
+{% if user.is_superuser %}<a class="button button-primary" href="{% url 'school_create' %}">{% icon 'plus' %} Maktab qo‘shish</a><a class="button" href="{% url 'subjects' %}">{% icon 'book' %} Fan qo‘shish</a><a class="button" href="{% url 'class_create' %}">{% icon 'users' %} Sinf qo‘shish</a><a class="button" href="{% url 'import_users' %}">{% icon 'upload' %} Excel import</a><a class="button" href="{% url 'seasons' %}">{% icon 'trophy' %} Mavsumlar</a>{% endif %}
+{% if user.role == 'school_admin' %}<a class="button button-primary" href="{% if current_school %}{% url 'user_create' %}?school={{ current_school.id }}{% else %}{% url 'user_create' %}{% endif %}">{% icon 'plus' %} Foydalanuvchi qo‘shish</a><a class="button" href="{% url 'import_users' %}">{% icon 'upload' %} Excel import</a><a class="button" href="{% url 'class_create' %}">{% icon 'users' %} Sinf qo‘shish</a><a class="button" href="{% url 'exam_create' %}">{% icon 'exam' %} Imtihon yaratish</a>{% endif %}
+{% if user.role == 'teacher' %}<a class="button button-primary" href="{% url 'my_class' %}">{% icon 'users' %} Sinfimni ochish</a><a class="button" href="{% url 'my_class' %}">{% icon 'upload' %} Excel import</a><a class="button" href="{% url 'exam_create' %}">{% icon 'exam' %} Imtihon yaratish</a><a class="button" href="{% url 'reports' %}">{% icon 'chart' %} Hisobotlar</a>{% endif %}
+</div></section>
+{% endif %}
 <section class="kpi-grid">
   <article class="card kpi-card"><div class="kpi-top"><span class="kpi-icon">{% icon 'users' %}</span><span class="kpi-trend">faol</span></div><div class="kpi-value tabular">{{ stats.students }}</div><div class="kpi-label">O‘quvchilar</div></article>
   <article class="card kpi-card"><div class="kpi-top"><span class="kpi-icon blue">{% icon 'exam' %}</span><span class="kpi-trend">{{ stats.published_exams }} ochiq</span></div><div class="kpi-value tabular">{{ stats.exams }}</div><div class="kpi-label">Jami imtihonlar</div></article>

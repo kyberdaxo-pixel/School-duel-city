@@ -30,7 +30,7 @@
       <div class="card-body"><form method="post" action="{% url 'my_class_add_student' %}">{% csrf_token %}<input type="hidden" name="class_group" value="{{ selected_class.id }}"><div class="form-grid">{% include 'core/form_fields.html' with form=add_form %}</div><div class="form-actions"><button class="button button-primary" type="submit">{% icon 'plus' %} O‘quvchi qo‘shish</button></div></form></div>
     </section>
     <section class="card">
-      <div class="card-header"><div><h3>Excel / CSV import</h3><p>Ism, familiya ustunlari (first_name,last_name yoki ism,familiya)</p></div></div>
+      <div class="card-header"><div><h3>Excel / CSV import</h3><p>Tayyor login/parol bilan ham yuklash mumkin</p></div><a class="button button-small" href="{% url 'my_class_import_template' %}">{% icon 'download' %} Shablon</a></div>
       <div class="card-body"><form method="post" enctype="multipart/form-data" action="{% url 'my_class_import' %}">{% csrf_token %}<input type="hidden" name="class_group" value="{{ selected_class.id }}"><div class="field"><label for="import-file">Fayl</label><input type="file" name="file" id="import-file" accept=".xlsx,.csv" required></div><div class="form-actions"><button class="button button-primary" type="submit">{% icon 'upload' %} Import qilish</button></div></form></div>
     </section>
   </div>
