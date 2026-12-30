@@ -27,6 +27,11 @@ class TelegramBotSettings(models.Model):
         default=True,
         verbose_name='Tozalashdan oldin zaxira majburiy (yuborib bo‘lmasa o‘chirish bekor)',
     )
+    exam_reminders_enabled = models.BooleanField(default=True, verbose_name='Imtihon/obuna eslatmalari')
+    last_tick_at = models.DateTimeField(null=True, blank=True, verbose_name='Oxirgi cron tick')
+    last_weekly_digest_at = models.DateTimeField(null=True, blank=True, verbose_name='Oxirgi haftalik hisobot')
+    last_weekly_toppost_at = models.DateTimeField(null=True, blank=True, verbose_name='Oxirgi TOP-10 post')
+    last_backup_at = models.DateTimeField(null=True, blank=True, verbose_name='Oxirgi zaxira')
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -112,3 +117,17 @@ class BackupTargetStep(models.Model):
 
     def is_fresh(self):
         return timezone.now() - self.updated_at < timedelta(minutes=10)
+
+
+class ReminderSent(models.Model):
+    """Dedupe log for bot reminders (exam day/hour, subscription expiry)."""
+
+    key = models.CharField(max_length=80, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Yuborilgan eslatma'
+        verbose_name_plural = 'Yuborilgan eslatmalar'
+
+    def __str__(self):
+        return self.key

@@ -1,0 +1,39 @@
+{% extends 'base.html' %}
+{% load ui %}
+{% block title %}E’lonlar{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <span class="eyebrow">📢 E’LONLAR</span>
+    <h1>Platforma e’lonlari</h1>
+    <p class="muted">Yangi e’lon yuqori o‘ng burchakdagi qo‘ng‘iroq 🔔 belgisida raqam (badge) bilan chiqadi.</p>
+  </div>
+</div>
+
+{% if user.is_superuser %}
+<div class="card">
+  <h3>📢 Yangi e’lon joylash</h3>
+  <form method="post">
+    {% csrf_token %}
+    <div class="field"><label for="ann_title">Sarlavha</label>
+      <input id="ann_title" name="title" class="input" required maxlength="180" placeholder="E’lon sarlavhasi"></div>
+    <div class="field"><label for="ann_body">Matn</label>
+      <textarea id="ann_body" name="body" class="input" rows="4" required placeholder="E’lon matni..."></textarea></div>
+    <label class="checkbox-field"><input type="checkbox" name="broadcast" checked> 🤖 Bot orqali ham barcha foydalanuvchilarga yuborish</label>
+    <div style="margin-top:12px"><button class="button button-primary" type="submit">📢 E’lonni joylash</button></div>
+  </form>
+</div>
+{% endif %}
+
+{% for ann in announcements %}
+<div class="card announcement-card {% if not ann.is_read %}announcement-unread{% endif %}">
+  <div class="row-between">
+    <h3 style="margin:0">{{ ann.title }} {% if not ann.is_read %}<span class="badge badge-danger">YANGI</span>{% endif %}</h3>
+    <span class="muted small">{{ ann.created_at|date:'d.m.Y H:i' }}{% if ann.created_by %} · {{ ann.created_by.display_name }}{% endif %}</span>
+  </div>
+  <p style="white-space:pre-wrap;margin-top:10px">{{ ann.body }}</p>
+</div>
+{% empty %}
+<div class="card"><div class="empty-state"><h3>Hali e’lonlar yo‘q</h3><p>Superadmin e’lon joylashi bilan shu yerda chiqadi.</p></div></div>
+{% endfor %}
+{% endblock %}

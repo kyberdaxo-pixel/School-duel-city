@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+{% load ui %}
+{% block title %}📥 Savollar importi{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <span class="eyebrow">SAVOL BANKI</span>
+    <h1>📥 Excel’dan savollar importi</h1>
+    <p class="muted">Shablonni yuklab oling, to‘ldiring va yuklang — savollar tanlangan imtihonga qo‘shiladi.</p>
+  </div>
+</div>
+<div class="card">
+  <form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    <div class="field"><label>Qaysi imtihonga qo‘shilsin?</label>
+      <select name="exam_id" class="input" required>
+        {% for exam in exams %}<option value="{{ exam.id }}">{{ exam.title }} — {{ exam.subject }} · {{ exam.class_group }}</option>{% endfor %}
+      </select></div>
+    <div class="field"><label>.xlsx fayl</label>
+      <input type="file" name="file" accept=".xlsx" class="input" required></div>
+    <div class="button-row">
+      <button class="button button-primary" type="submit">📥 Yuklash va qo‘shish</button>
+      <a class="button" href="{% url 'exam_import_template' %}">⬇ Shablonni yuklash (.xlsx)</a>
+    </div>
+  </form>
+  <p class="muted small" style="margin-top:12px">Ustunlar: <b>Savol matni | Turi | Ball | Variantlar (| bilan) | To‘g‘ri javob (A/B/C yoki matn) | Izoh</b>. Turlari: Bir javob, Bir nechta javob, Raqam / formula, Ochiq javob.</p>
+</div>
+{% endblock %}

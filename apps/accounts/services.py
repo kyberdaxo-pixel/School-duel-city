@@ -142,3 +142,47 @@ def reject_change_request(change_request, reviewer):
     req.reviewed_at = timezone.now()
     req.save(update_fields=['status', 'reviewed_by', 'reviewed_at', 'updated_at'])
     return True
+
+
+def award_points(user, delta, reason, reference=''):
+    """Add (or subtract) platform points and write the ledger entry."""
+    from django.db.models import F
+    from apps.accounts.models import PointsEvent
+    if user is None or not delta:
+        return None
+    event = PointsEvent.objects.create(
+        user=user, delta=int(delta), reason=reason, reference=str(reference)[:120])
+    user.__class__.objects.filter(pk=user.pk).update(points=F('points') + int(delta))
+    user.refresh_from_db(fields=['points'])
+    if user.points < 0:
+        user.__class__.objects.filter(pk=user.pk).update(points=0)
+        user.points = 0
+    return event
+
+
+def user_rank(user, role=None):
+    """1-based rank by points (0 if user has no points yet)."""
+    if user is None or not getattr(user, 'points', 0):
+        return 0
+    from apps.accounts.models import User
+    qs = User.objects.filter(points__gt=user.points, is_active=True)
+    if role:
+        qs = qs.filter(role=role)
+    return qs.count() + 1
+
+
+def strongest_subject(user):
+    """Subject where the user performed best (by answer accuracy)."""
+    from django.db.models import Count, Q
+    from apps.exams.models import Answer
+    row = (
+        Answer.objects.filter(attempt__student=user, attempt__status__in=['submitted', 'auto_submitted'])
+        .values('question__exam__subject__name')
+        .annotate(total=Count('id'), correct=Count('id', filter=Q(is_correct=True)))
+        .filter(total__gte=1)
+        .order_by('-correct')
+        .first()
+    )
+    if not row or not row['correct']:
+        return None
+    return {'name': row['question__exam__subject__name'], 'correct': row['correct'], 'total': row['total']}

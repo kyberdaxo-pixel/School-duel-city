@@ -84,3 +84,36 @@ class TextAcknowledgement(models.Model):
 
     def __str__(self):
         return f'{self.user} · {self.kind} v{self.version}'
+
+
+class Announcement(models.Model):
+    """Published announcement shown to everyone (topbar bell + badge)."""
+
+    title = models.CharField(max_length=180)
+    body = models.TextField()
+    created_by = models.ForeignKey(
+        'accounts.User', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='announcements')
+    is_published = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = 'E’lon'
+        verbose_name_plural = 'E’lonlar'
+
+    def __str__(self):
+        return self.title
+
+
+class AnnouncementRead(models.Model):
+    announcement = models.ForeignKey(Announcement, on_delete=models.CASCADE, related_name='reads')
+    user = models.ForeignKey('accounts.User', on_delete=models.CASCADE, related_name='announcement_reads')
+    read_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['announcement', 'user'], name='unique_announcement_read'),
+        ]
+        verbose_name = 'O‘qilgan e’lon'
+        verbose_name_plural = 'O‘qilgan e’lonlar'

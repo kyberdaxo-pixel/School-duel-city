@@ -565,3 +565,110 @@ def register_view(request, code):
         messages.success(request, 'Akkaunt yaratildi. Endi tizimga kiring.')
         return redirect('login')
     return render(request, 'accounts/register.html', {'form': form, 'invitation': invitation, 'hide_chrome': True})
+
+
+# ---------------------------------------------------------------------------
+# Stage 7: Top Users / ratings, public profiles, awards.
+# ---------------------------------------------------------------------------
+
+def _ranked_users(role=None, query=''):
+    from apps.accounts.models import RatingEmojiSettings, User
+    users = User.objects.filter(is_active=True).select_related('school').prefetch_related('awards__award')
+    if role:
+        users = users.filter(role=role)
+    if query:
+        users = users.filter(
+            Q(first_name__icontains=query) | Q(last_name__icontains=query)
+            | Q(username__icontains=query) | Q(school__name__icontains=query))
+    users = list(users.order_by('-points', 'first_name', 'last_name')[:100])
+    settings = RatingEmojiSettings.get_solo()
+    for index, user in enumerate(users, start=1):
+        user.rank = index
+        user.rank_emoji = settings.emoji_for_rank(index)
+    return users
+
+
+@login_required
+def top_users_view(request):
+    role = request.GET.get('role', '')
+    if role not in ('student', 'teacher'):
+        role = ''
+    query = (request.GET.get('q') or '').strip()
+    users = _ranked_users(role=role or None, query=query)
+    return render(request, 'accounts/top_users.html', {
+        'users': users, 'selected_role': role, 'query': query,
+        'top_title': '🏆 Top o‘qituvchilar' if role == 'teacher' else ('🎓 Top o‘quvchilar' if role == 'student' else '🏆 Top foydalanuvchilar'),
+    })
+
+
+@login_required
+def public_profile_view(request, user_id):
+    from apps.accounts.models import RatingEmojiSettings
+    from apps.accounts.services import strongest_subject, user_rank
+    from apps.exams.models import ExamAttempt
+    from apps.duels.models import DuelMatch
+    profile_user = get_object_or_404(
+        User.objects.select_related('school').prefetch_related('awards__award'), pk=user_id)
+    rank = user_rank(profile_user)
+    settings = RatingEmojiSettings.get_solo()
+    recent_attempts = (
+        ExamAttempt.objects.filter(student=profile_user, status__in=['submitted', 'auto_submitted'])
+        .select_related('exam', 'exam__subject').order_by('-submitted_at')[:5])
+    duel_wins = DuelMatch.objects.filter(status=DuelMatch.Status.FINISHED, winner=profile_user).count()
+    duel_total = DuelMatch.objects.filter(
+        status=DuelMatch.Status.FINISHED,
+        sessions__user=profile_user).distinct().count()
+    return render(request, 'accounts/public_profile.html', {
+        'profile_user': profile_user,
+        'rank': rank, 'rank_emoji': settings.emoji_for_rank(rank) if rank else '',
+        'strongest': strongest_subject(profile_user),
+        'recent_attempts': recent_attempts,
+        'duel_wins': duel_wins, 'duel_total': duel_total,
+        'is_me': profile_user.pk == request.user.pk,
+    })
+
+
+def award_detail_view(request, award_id):
+    from apps.accounts.models import Award
+    award = get_object_or_404(Award.objects.prefetch_related('recipients__user'), pk=award_id)
+    return render(request, 'accounts/award_detail.html', {'award': award})
+
+
+@role_required('superadmin')
+def admin_awards_view(request):
+    from apps.accounts.models import Award, RatingEmojiSettings, UserAward
+    if request.method == 'POST':
+        action = request.POST.get('action', '')
+        if action == 'create_award':
+            Award.objects.create(
+                name=(request.POST.get('name') or '').strip()[:120],
+                emoji=(request.POST.get('emoji') or '🏆').strip()[:16],
+                description=(request.POST.get('description') or '').strip()[:255],
+                points=max(0, int(request.POST.get('points') or 0)))
+            messages.success(request, 'Mukofot belgisi yaratildi.')
+        elif action == 'assign':
+            target = get_object_or_404(User, pk=request.POST.get('user_id'))
+            award = get_object_or_404(Award, pk=request.POST.get('award_id'), is_active=True)
+            ua, created = UserAward.objects.get_or_create(
+                award=award, user=target,
+                defaults={'awarded_by': request.user, 'note': (request.POST.get('note') or '')[:255]})
+            if created and award.points:
+                from apps.accounts.services import award_points
+                award_points(target, award.points, 'award', reference=f'award:{award.pk}')
+            messages.success(request, f'{award.emoji} {award.name} — {target.display_name} ga berildi.')
+        elif action == 'emoji_settings':
+            st = RatingEmojiSettings.get_solo()
+            st.first = (request.POST.get('emoji_first') or st.first).strip()[:16]
+            st.second = (request.POST.get('emoji_second') or st.second).strip()[:16]
+            st.third = (request.POST.get('emoji_third') or st.third).strip()[:16]
+            st.top_ten = (request.POST.get('emoji_top_ten') or st.top_ten).strip()[:16]
+            st.save()
+            messages.success(request, 'Reyting emojilari yangilandi.')
+        return redirect('admin_awards')
+    awards = Award.objects.order_by('name')
+    recent = UserAward.objects.select_related('user', 'award', 'awarded_by').order_by('-created_at')[:30]
+    emoji_settings = RatingEmojiSettings.get_solo()
+    return render(request, 'accounts/admin_awards.html', {
+        'awards': awards, 'recent_awards': recent, 'emoji_settings': emoji_settings,
+        'users': User.objects.filter(is_active=True).select_related('school').order_by('first_name', 'last_name')[:300],
+    })

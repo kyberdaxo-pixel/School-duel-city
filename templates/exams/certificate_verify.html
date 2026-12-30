@@ -1,0 +1,13 @@
+{% extends 'base.html' %}
+{% load ui %}
+{% block title %}Sertifikat {{ certificate.code }}{% endblock %}
+{% block content %}
+<section class="card" style="text-align:center;padding:40px 24px;max-width:640px;margin:24px auto">
+  <div style="font-size:56px">🏆</div>
+  <h2 style="margin:8px 0">{{ certificate.title }}</h2>
+  <p class="muted">Egasi: <strong>{{ certificate.user.display_name }}</strong>{% if certificate.user.school %} · {{ certificate.user.school.name }}{% endif %}</p>
+  <p>📊 Natija: <strong>{{ certificate.score_text }}</strong></p>
+  <p class="muted small">Kod: <code>{{ certificate.code }}</code> · Berilgan sana: {{ certificate.created_at|date:'d.m.Y' }}</p>
+  <span class="badge badge-success" style="font-size:14px;padding:8px 16px">✅ Sertifikat haqiqiy</span>
+</section>
+{% endblock %}

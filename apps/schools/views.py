@@ -437,10 +437,12 @@ def my_class_view(request):
         raise PermissionDenied
     students = class_students(selected) if selected else []
     subjects = request.user.teacher_assignments.select_related('subject').values_list('subject__name', flat=True) if request.user.role == 'teacher' else []
+    from apps.schools.services import class_weak_topics
     return render(request, 'schools/my_class.html', {
         'classes': classes, 'selected_class': selected, 'students': students,
         'assignments': assignments, 'add_form': AddStudentForm(),
         'teacher_subjects': ', '.join(sorted(set(subjects))),
+        'weak_topics': class_weak_topics(selected) if selected else [],
     })
 
 
@@ -579,3 +581,51 @@ def class_report_pdf_view(request):
     class_group = _teacher_class_or_404(request, request.GET.get('class'))
     from apps.reports.services import export_class_pdf
     return export_class_pdf(class_group)
+
+
+@role_required('teacher', 'school_admin')
+def attendance_view(request):
+    """Daily attendance journal for the teacher's class(es)."""
+    from datetime import date as date_cls
+    from apps.schools.models import Attendance, ClassGroup
+    from apps.schools.services import class_students
+    classes = list(teacher_classes(request.user)) if request.user.role == 'teacher' else (
+        list(request.user.school.classes.filter(is_archived=False)) if request.user.school_id else [])
+    if not classes and request.user.is_superuser:
+        classes = list(ClassGroup.objects.select_related('school').order_by('school__name', 'grade', 'name')[:50])
+    selected = None
+    if request.GET.get('class'):
+        selected = get_object_or_404(ClassGroup, pk=request.GET['class'])
+    elif classes:
+        selected = classes[0]
+    try:
+        day = date_cls.fromisoformat(request.GET.get('date') or '')
+    except ValueError:
+        day = date_cls.today()
+    can_edit = request.user.role == 'teacher' or request.user.is_superuser
+    if request.method == 'POST':
+        if not can_edit:
+            raise PermissionDenied
+        selected = get_object_or_404(ClassGroup, pk=request.POST.get('class_group_id'))
+        try:
+            day = date_cls.fromisoformat(request.POST.get('date') or '')
+        except ValueError:
+            day = date_cls.today()
+        for student in [e.student for e in class_students(selected)]:
+            status = request.POST.get(f'status_{student.pk}')
+            if status in dict(Attendance.Status.choices):
+                Attendance.objects.update_or_create(
+                    student=student, date=day,
+                    defaults={'class_group': selected, 'status': status, 'marked_by': request.user})
+        messages.success(request, f'Davomat saqlandi ({day}).')
+        return redirect(f'/attendance/?class={selected.pk}&date={day.isoformat()}')
+    students = [e.student for e in class_students(selected)] if selected else []
+    records = {}
+    if selected:
+        records = {r.student_id: r.status for r in Attendance.objects.filter(class_group=selected, date=day)}
+    present = sum(1 for v in records.values() if v == Attendance.Status.PRESENT)
+    return render(request, 'schools/attendance.html', {
+        'classes': classes, 'selected_class': selected, 'students': students,
+        'records': records, 'day': day, 'can_edit': can_edit, 'present_count': present,
+        'statuses': Attendance.Status.choices,
+    })

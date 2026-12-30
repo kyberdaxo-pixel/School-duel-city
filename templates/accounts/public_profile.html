@@ -1,0 +1,51 @@
+{% extends 'base.html' %}
+{% load ui %}
+{% block title %}{{ profile_user.display_name }}{% endblock %}
+{% block content %}
+<section class="card profile-hero">
+  <span class="avatar avatar-large">{{ profile_user.display_name|initials }}</span>
+  <div>
+    <h2 style="margin:0">{{ profile_user.display_name }} {{ rank_emoji }}</h2>
+    <p class="muted">@{{ profile_user.username }} · {{ profile_user.get_role_display }}{% if profile_user.school %} · 🏫 {{ profile_user.school.name }}{% endif %}</p>
+    <div class="row-between" style="gap:14px;flex-wrap:wrap;margin-top:8px">
+      <span class="badge badge-primary">⭐ {{ profile_user.points }} ball</span>
+      {% if rank %}<span class="badge">🏆 Reytingda #{{ rank }}</span>{% endif %}
+      {% if strongest %}<span class="badge badge-success">📚 Kuchli fan: {{ strongest.name }} ({{ strongest.correct }}/{{ strongest.total }})</span>{% endif %}
+      <span class="badge">⚔️ Duel: {{ duel_wins }}/{{ duel_total }} g‘alaba</span>
+    </div>
+  </div>
+</section>
+
+<div class="grid grid-main" style="margin-top:18px">
+  <section class="card">
+    <div class="card-header"><h3>🏅 Mukofotlar</h3></div>
+    <div class="card-body">
+      {% for ua in profile_user.awards.all %}
+      <a class="award-chip" href="{% url 'award_detail' ua.award.id %}" title="Barcha mukofot egalari">
+        <span style="font-size:26px">{{ ua.award.emoji }}</span>
+        <span><strong>{{ ua.award.name }}</strong><br><small class="muted">{{ ua.award.description }}</small><br><small class="muted">{{ ua.created_at|date:'d.m.Y' }} yilda olingan</small></span>
+      </a>
+      {% empty %}
+      <div class="empty-state"><span style="font-size:36px">🏅</span><h3>Hali mukofot yo‘q</h3><p>Imtihon va duellarda faol qatnashib, mukofot yutib oling!</p></div>
+      {% endfor %}
+    </div>
+  </section>
+  <aside class="stack">
+    <section class="card">
+      <div class="card-header"><h3>📝 So‘nggi natijalar</h3></div>
+      <div class="table-wrap"><table class="data-table"><thead><tr><th>Imtihon</th><th>Ball</th><th>Foiz</th></tr></thead><tbody>
+      {% for attempt in recent_attempts %}
+      <tr><td>{{ attempt.exam.title }}<span class="cell-subtitle">{{ attempt.exam.subject }}</span></td><td class="tabular">{{ attempt.score }}/{{ attempt.max_score }}</td><td class="tabular">{{ attempt.percentage }}%</td></tr>
+      {% empty %}
+      <tr><td colspan="3" class="muted">Hali natijalar yo‘q.</td></tr>
+      {% endfor %}
+      </tbody></table></div>
+    </section>
+    {% if profile_user.pk != user.pk and user.role == 'student' and profile_user.role == 'student' %}
+    <section class="card card-padded">
+      <a class="button button-primary button-block" href="{% url 'duel_challenge' %}">⚔️ Shu o‘quvchiga duel yuborish</a>
+    </section>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

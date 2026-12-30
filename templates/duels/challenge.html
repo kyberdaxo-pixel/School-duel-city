@@ -1,0 +1,96 @@
+{% extends 'base.html' %}
+{% load ui %}
+{% block title %}⚔️ Duel{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <span class="eyebrow">⚔️ 1V1 DUEL</span>
+    <h1>Duelga chaqirish</h1>
+    <p class="muted">Fan va sinfni tanlang — shu sinf o‘quvchilari va ularning holati (online/offline) chiqadi. Online o‘quvchiga taklif yuborsangiz, unga darhol suzuvchi bildirishnoma keladi.</p>
+  </div>
+</div>
+
+<div class="card">
+  <div class="grid grid-2">
+    <div class="field"><label>📚 Fan</label>
+      <select id="duelSubject" class="input">
+        {% for s in subjects %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}
+      </select></div>
+    <div class="field"><label>🏫 Sinf (barcha maktablar)</label>
+      <select id="duelClass" class="input">
+        <option value="">— Sinfni tanlang —</option>
+        {% for c in classes %}<option value="{{ c.id }}">{{ c.school.name }} · {{ c.name }} ({{ c.grade }}-sinf)</option>{% endfor %}
+      </select></div>
+  </div>
+</div>
+
+<div class="card" id="studentsCard" hidden>
+  <div class="card-header"><h3 id="studentsTitle">O‘quvchilar</h3><span class="muted small">🟢 online — taklif darhol yetadi · ⚪ offline — online bo‘lganda ko‘radi</span></div>
+  <div class="card-body" id="studentsList"><p class="muted">Sinf tanlang…</p></div>
+</div>
+
+<section class="card">
+  <div class="card-header"><h3>🕐 Mening duellarim</h3></div>
+  <div class="table-wrap"><table class="data-table"><thead><tr><th>Raqib</th><th>Fan</th><th>Holat</th><th>Vaqt</th><th></th></tr></thead><tbody>
+  {% for ch in my_challenges %}
+  <tr>
+    <td>{% if ch.challenger == user %}{{ ch.opponent.display_name }}{% else %}{{ ch.challenger.display_name }}{% endif %}<span class="cell-subtitle">{% if ch.challenger == user %}men chaqirdim{% else %}menga yuborilgan{% endif %}</span></td>
+    <td>{{ ch.subject.name }}</td>
+    <td><span class="badge badge-{{ ch.status }}">{{ ch.get_status_display }}</span></td>
+    <td class="tabular">{% if ch.scheduled_for %}{{ ch.scheduled_for|date:'d.m H:i' }}{% else %}{{ ch.created_at|date:'d.m H:i' }}{% endif %}</td>
+    <td>{% if ch.match_id %}<a class="button button-small button-primary" href="{% url 'duel_challenge' %}">O‘yinni ochish (quiz sahifasi)</a>{% endif %}</td>
+  </tr>
+  {% empty %}<tr><td colspan="5" class="muted">Hali duellar yo‘q.</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+(function () {
+  var subjectSel = document.getElementById('duelSubject');
+  var classSel = document.getElementById('duelClass');
+  var card = document.getElementById('studentsCard');
+  var list = document.getElementById('studentsList');
+  var title = document.getElementById('studentsTitle');
+  function csrf() { var el = document.querySelector('input[name="csrfmiddlewaretoken"]'); return el ? el.value : ''; }
+  function loadStudents() {
+    if (!classSel.value) { card.hidden = true; return; }
+    card.hidden = false;
+    list.innerHTML = '<p class="muted">Yuklanmoqda…</p>';
+    fetch('/duels/challenge/students/' + classSel.value + '/', {credentials: 'same-origin'})
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        title.textContent = data.class_name + ' — o‘quvchilar';
+        if (!data.students.length) { list.innerHTML = '<p class="muted">Bu sinfda o‘quvchilar topilmadi.</p>'; return; }
+        list.innerHTML = data.students.map(function (s) {
+          return '<div class="row-between student-row">' +
+            '<span><span class="online-dot ' + (s.online ? 'on' : 'off') + '"></span> <strong>' + s.name + '</strong> <span class="muted small">@' + s.username + (s.school ? ' · ' + s.school : '') + '</span></span>' +
+            '<span><span class="badge">⭐ ' + s.points + '</span> <button type="button" class="button button-small button-primary" data-duel-for="' + s.id + '">⚔️ Duel</button></span>' +
+            '</div>';
+        }).join('');
+        list.querySelectorAll('[data-duel-for]').forEach(function (btn) {
+          btn.addEventListener('click', function () { sendChallenge(btn.getAttribute('data-duel-for'), btn); });
+        });
+      });
+  }
+  function sendChallenge(opponentId, btn) {
+    btn.disabled = true;
+    var body = 'opponent_id=' + encodeURIComponent(opponentId) + '&subject_id=' + encodeURIComponent(subjectSel.value);
+    fetch('/duels/challenge/create/', {
+      method: 'POST', credentials: 'same-origin',
+      headers: {'X-CSRFToken': csrf(), 'Content-Type': 'application/x-www-form-urlencoded'},
+      body: body
+    }).then(function (r) { return r.json(); }).then(function (data) {
+      if (data.ok) {
+        btn.textContent = data.opponent_online ? '✅ Taklif yuborildi (online)' : '✅ Taklif saqlandi';
+      } else {
+        btn.disabled = false;
+        alert(data.error || 'Xatolik');
+      }
+    }).catch(function () { btn.disabled = false; });
+  }
+  classSel.addEventListener('change', loadStudents);
+})();
+</script>
+{% endblock %}

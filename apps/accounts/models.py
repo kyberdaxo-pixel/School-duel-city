@@ -30,6 +30,8 @@ class User(AbstractUser):
     must_change_password = models.BooleanField(default=False)
     token_version = models.PositiveIntegerField(default=1)
     elo = models.PositiveIntegerField(default=1200)
+    points = models.PositiveIntegerField(default=0, verbose_name='Platforma ballari')
+    last_seen_at = models.DateTimeField(null=True, blank=True, verbose_name='Oxirgi faollik')
     league = models.CharField(max_length=60, blank=True)
     two_factor_enabled = models.BooleanField(default=False)
     two_factor_secret = models.CharField(max_length=64, blank=True)
@@ -156,3 +158,107 @@ class ProfileChangeRequest(models.Model):
         if actor.is_superuser:
             return True
         return actor.role == 'school_admin' and actor.school_id == self.school_id
+
+
+class PointsEvent(models.Model):
+    """Ledger of platform points (exam/duel/test answers, awards)."""
+
+    REASON_EXAM = 'exam'
+    REASON_DUEL = 'duel'
+    REASON_DUEL_WIN = 'duel_win'
+    REASON_TEACHER_TEST = 'teacher_test'
+    REASON_AWARD = 'award'
+    REASON_MANUAL = 'manual'
+    REASON_CHOICES = [
+        (REASON_EXAM, 'Imtihon javoblari'),
+        (REASON_DUEL, 'Duel javoblari'),
+        (REASON_DUEL_WIN, 'Duel g‘alabasi'),
+        (REASON_TEACHER_TEST, 'Ustoz testi'),
+        (REASON_AWARD, 'Mukofot'),
+        (REASON_MANUAL, 'Qo‘lda'),
+    ]
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='points_events')
+    delta = models.IntegerField()
+    reason = models.CharField(max_length=20, choices=REASON_CHOICES, default=REASON_MANUAL)
+    reference = models.CharField(max_length=120, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = 'Ball harakati'
+        verbose_name_plural = 'Ball harakatlari'
+
+    def __str__(self):
+        return f'{self.user} {self.delta:+d} ({self.reason})'
+
+
+class Award(models.Model):
+    """Badge catalogue (superadmin-managed)."""
+
+    name = models.CharField(max_length=120)
+    emoji = models.CharField(max_length=16, default='🏆')
+    description = models.CharField(max_length=255, blank=True)
+    points = models.PositiveIntegerField(default=0, help_text='Berilganda qo‘shiladigan ball')
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['name']
+        verbose_name = 'Mukofot belgisi'
+        verbose_name_plural = 'Mukofot belgilari'
+
+    def __str__(self):
+        return f'{self.emoji} {self.name}'
+
+
+class UserAward(models.Model):
+    award = models.ForeignKey(Award, on_delete=models.CASCADE, related_name='recipients')
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='awards')
+    awarded_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='awards_given')
+    note = models.CharField(max_length=255, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        constraints = [
+            models.UniqueConstraint(fields=['award', 'user'], name='unique_user_award'),
+        ]
+        verbose_name = 'Berilgan mukofot'
+        verbose_name_plural = 'Berilgan mukofotlar'
+
+    def __str__(self):
+        return f'{self.award.emoji} {self.user} · {self.award.name}'
+
+
+class RatingEmojiSettings(models.Model):
+    """Singleton: emojis shown next to top-rated users (superadmin-editable)."""
+
+    first = models.CharField(max_length=16, default='👑')
+    second = models.CharField(max_length=16, default='🥇')
+    third = models.CharField(max_length=16, default='🥈')
+    top_ten = models.CharField(max_length=16, default='⭐')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Reyting emojilari'
+        verbose_name_plural = 'Reyting emojilari'
+
+    def __str__(self):
+        return f'{self.first} {self.second} {self.third} {self.top_ten}'
+
+    @classmethod
+    def get_solo(cls):
+        obj, _created = cls.objects.get_or_create(pk=1)
+        return obj
+
+    def emoji_for_rank(self, rank):
+        if rank == 1:
+            return self.first
+        if rank == 2:
+            return self.second
+        if rank == 3:
+            return self.third
+        if rank and rank <= 10:
+            return self.top_ten
+        return ''

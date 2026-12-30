@@ -206,3 +206,11 @@
       });
     });
   })();
+
+/* Stage 7: load floating duel notifications */
+(function () {
+  if (!document.getElementById('duelToastRoot')) return;
+  var s = document.createElement('script');
+  s.src = '/static/js/duel_toasts.js';
+  document.body.appendChild(s);
+})();

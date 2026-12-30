@@ -13,7 +13,7 @@ from apps.schools.models import School, Enrollment
 from apps.core.decorators import role_required
 from apps.core.services import attendance_for_exam, client_ip, record_audit
 from .forms import ExamForm, QuestionForm, AbsenceExcuseForm
-from .models import Exam, Question, ExamAttempt, ExamEvent, AbsenceExcuse
+from .models import Exam, Question, QuestionOption, ExamAttempt, ExamEvent, AbsenceExcuse, QuizSession, Certificate
 from .services import get_or_create_attempt, finish_attempt, save_answers, ordered_questions, ordered_options, attempt_deadline, check_deadline
 
 
@@ -459,3 +459,249 @@ def exam_cleanup_view(request):
         messages.info(request, 'Tozalanadigan eski imtihonlar topilmadi (30 kundan eski imtihon yo‘q).')
     record_audit(request, 'exam.monthly_cleanup', None, str(stats))
     return redirect('exams')
+
+
+# ---------------------------------------------------------------------------
+# Stage 7: quiz player (duels/teacher tests), teacher test, question import,
+# auto-test generator, join-by-code, certificates.
+# ---------------------------------------------------------------------------
+
+def _quiz_for_user(request, session_id):
+    session = get_object_or_404(QuizSession, pk=session_id)
+    if session.user_id != request.user.pk and not request.user.is_superuser:
+        raise PermissionDenied
+    return session
+
+
+@role_required('superadmin', 'teacher', 'student')
+def quiz_play_view(request, session_id):
+    from apps.exams.quiz import grade_quiz
+    session = _quiz_for_user(request, session_id)
+    questions = session.questions()
+    if request.method == 'POST' and session.status == session.Status.IN_PROGRESS:
+        grade_quiz(session, request.POST)
+        if session.purpose == QuizSession.Purpose.DUEL:
+            from apps.duels.views import maybe_finish_duel
+            maybe_finish_duel(session)
+        return redirect('quiz_play', session_id=session.pk)
+    duel_status = ''
+    if session.purpose == QuizSession.Purpose.DUEL and session.duel_match_id:
+        match = session.duel_match
+        others = [s for s in match.sessions.all() if s.pk != session.pk]
+        other_done = bool(others) and others[0].status == others[0].Status.FINISHED
+        if match.status == match.Status.FINISHED:
+            duel_status = f"Duel yakunlandi! G‘olib: {match.winner.display_name if match.winner else 'Durrang'}"
+        elif session.status == session.Status.FINISHED and not other_done:
+            duel_status = '⏳ Raqib hali javob bermadi — natija u tugatgach chiqadi.'
+    return render(request, 'exams/quiz_play.html', {
+        'session': session, 'questions': questions, 'duel_status': duel_status,
+    })
+
+
+@role_required('superadmin', 'teacher')
+def teacher_test_view(request):
+    from apps.exams.quiz import bank_questions, create_quiz_session
+    from apps.schools.models import Subject
+    school = request.user.school
+    subjects = []
+    for subject in Subject.objects.order_by('name'):
+        count = bank_questions(subject, school=school).count() if not request.user.is_superuser else bank_questions(subject).count()
+        if count:
+            subjects.append({'subject': subject, 'count': count})
+    if request.method == 'POST':
+        subject = get_object_or_404(Subject, pk=request.POST.get('subject_id'))
+        session = create_quiz_session(
+            request.user, subject, QuizSession.Purpose.TEACHER_TEST,
+            school=None if request.user.is_superuser else school, count=10)
+        if not session.question_ids:
+            messages.error(request, 'Bu fan bo‘yicha savollar banki bo‘sh.')
+            return redirect('teacher_test')
+        return redirect('quiz_play', session_id=session.pk)
+    return render(request, 'exams/teacher_test.html', {'subjects': subjects})
+
+
+@role_required('superadmin', 'school_admin', 'teacher')
+def exam_import_view(request):
+    """Import questions from an .xlsx file into a chosen exam/template."""
+    from io import BytesIO
+    exams = _bank_exams_for_user(request).order_by('-created_at')[:100]
+    if request.method == 'POST':
+        exam = get_object_or_404(Exam, pk=request.POST.get('exam_id'))
+        if not request.user.is_superuser and exam.school_id != request.user.school_id:
+            raise PermissionDenied
+        upload = request.FILES.get('file')
+        if not upload:
+            messages.error(request, 'Fayl tanlanmagan.')
+            return redirect('exam_import')
+        from openpyxl import load_workbook
+        try:
+            workbook = load_workbook(BytesIO(upload.read()), data_only=True)
+        except Exception:
+            messages.error(request, 'Faylni o‘qib bo‘lmadi — .xlsx shablonni yuklang.')
+            return redirect('exam_import')
+        sheet = workbook.active
+        created, errors = 0, []
+        letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+        for row_no, row in enumerate(sheet.iter_rows(min_row=2, values_only=True), start=2):
+            values = [str(c).strip() if c is not None else '' for c in (list(row) + [''] * 6)[:6]]
+            text, kind_raw, points_raw, variants_raw, correct_raw, explanation = values
+            if not text:
+                continue
+            kind_map = {'bir javob': 'single', 'bir nechta javob': 'multiple',
+                        'raqam': 'numeric', 'raqam / formula': 'numeric', 'ochiq javob': 'essay', 'essay': 'essay'}
+            kind = kind_map.get(kind_raw.lower(), 'single')
+            try:
+                points = max(1, int(float(points_raw))) if points_raw else 1
+            except ValueError:
+                points = 1
+            order = exam.questions.count() + created + 1
+            question = Question.objects.create(
+                exam=exam, text=text, kind=kind, points=points, order=order,
+                explanation=explanation,
+                correct_numeric_answer=correct_raw if kind == 'numeric' else '')
+            if kind in ('single', 'multiple'):
+                variants = [v.strip() for v in variants_raw.split('|') if v.strip()]
+                if len(variants) < 2:
+                    question.delete()
+                    errors.append(f'{row_no}-qator: kamida 2 ta variant kerak (| bilan ajrating)')
+                    continue
+                correct_idx = set()
+                for token in correct_raw.replace(';', ',').split(','):
+                    token = token.strip()
+                    if not token:
+                        continue
+                    if len(token) == 1 and token.upper() in letters:
+                        correct_idx.add(letters.index(token.upper()))
+                    elif token in variants:
+                        correct_idx.add(variants.index(token))
+                for idx, variant in enumerate(variants):
+                    QuestionOption.objects.create(
+                        question=question, text=variant[:500],
+                        is_correct=idx in correct_idx, order=idx + 1)
+                if not correct_idx:
+                    question.delete()
+                    errors.append(f'{row_no}-qator: to‘g‘ri javob belgilanmagan (A/B/C yoki matn)')
+                    continue
+            created += 1
+        msg = f'Import: {created} ta savol qo‘shildi.'
+        if errors:
+            msg += ' Xatolar: ' + '; '.join(errors[:5])
+            messages.warning(request, msg)
+        else:
+            messages.success(request, msg)
+        record_audit(request, 'exam.questions_imported', exam, msg)
+        return redirect('exam_detail', exam_id=exam.pk)
+    return render(request, 'exams/import_questions.html', {'exams': exams})
+
+
+@role_required('superadmin', 'school_admin', 'teacher')
+def exam_import_template_view(request):
+    from io import BytesIO
+    from openpyxl import Workbook
+    from django.http import HttpResponse
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = 'Savollar'
+    sheet.append(['Savol matni', 'Turi', 'Ball', 'Variantlar (| bilan)', 'To‘g‘ri javob (A/B/C yoki matn)', 'Izoh'])
+    sheet.append(['2+2 nimaga teng?', 'Bir javob', 1, '3 | 4 | 5', 'B', 'Oddiy misol'])
+    sheet.append(['5*6=?', 'Raqam / formula', 2, '', '30', ''])
+    output = BytesIO()
+    workbook.save(output)
+    response = HttpResponse(output.getvalue(), content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    response['Content-Disposition'] = 'attachment; filename="savollar-shabloni.xlsx"'
+    return response
+
+
+@role_required('superadmin', 'school_admin', 'teacher')
+def exam_auto_create_view(request):
+    """Generate an exam automatically from random bank questions."""
+    from apps.exams.quiz import pick_questions
+    from apps.schools.models import ClassGroup, Subject
+    school = request.user.school if not request.user.is_superuser else None
+    if request.method == 'POST':
+        subject = get_object_or_404(Subject, pk=request.POST.get('subject_id'))
+        class_group = get_object_or_404(ClassGroup, pk=request.POST.get('class_group_id'))
+        exam_school = class_group.school
+        try:
+            count = int(request.POST.get('count', '10'))
+        except ValueError:
+            count = 10
+        count = max(1, min(count, 40))
+        title = (request.POST.get('title') or '').strip() or f'{subject.name} — avto test'
+        from apps.schools.models import AcademicYear
+        year = class_group.academic_year
+        now = timezone.now()
+        exam = Exam.objects.create(
+            school=exam_school, academic_year=year, subject=subject, class_group=class_group,
+            title=title, status=Exam.Status.DRAFT,
+            starts_at=now, ends_at=now + timedelta(days=7),
+            duration_minutes=max(10, count * 2), created_by=request.user)
+        ids = pick_questions(subject, school=exam_school, count=count)
+        sources = Question.objects.filter(pk__in=ids).prefetch_related('options')
+        by_id = {q.pk: q for q in sources}
+        for order, qid in enumerate(ids, start=1):
+            src = by_id[qid]
+            new_q = Question.objects.create(
+                exam=exam, text=src.text, kind=src.kind, points=src.points, order=order,
+                correct_numeric_answer=src.correct_numeric_answer, explanation=src.explanation)
+            for opt in src.options.all():
+                QuestionOption.objects.create(question=new_q, text=opt.text, is_correct=opt.is_correct, order=opt.order)
+        messages.success(request, f'Avto-test yaratildi: {len(ids)} ta savol (qoralama).')
+        return redirect('exam_detail', exam_id=exam.pk)
+    classes = ClassGroup.objects.select_related('school')
+    if school is not None:
+        classes = classes.filter(school=school)
+    return render(request, 'exams/auto_test.html', {
+        'subjects': Subject.objects.order_by('name'),
+        'classes': classes.order_by('school__name', 'grade', 'name'),
+    })
+
+
+@role_required('student', 'teacher')
+@require_POST
+def exam_join_view(request):
+    code = (request.POST.get('access_code') or '').strip().upper()
+    exam = Exam.objects.filter(access_code__iexact=code).first()
+    if exam is None:
+        messages.error(request, 'Kod topilmadi — 6 belgili imtihon kodini tekshiring.')
+        return redirect('exams')
+    if not request.user.is_superuser and exam.school_id != request.user.school_id:
+        messages.error(request, 'Bu imtihon sizning maktabingizga tegishli emas.')
+        return redirect('exams')
+    if not exam.is_open:
+        messages.error(request, 'Bu imtihon hozir ochiq emas (vaqt oralig‘ini tekshiring).')
+        return redirect('exams')
+    return redirect('exam_take', exam_id=exam.pk)
+
+
+def _certificate_code():
+    import secrets
+    alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+    return ''.join(secrets.choice(alphabet) for _ in range(10))
+
+
+@role_required('superadmin', 'school_admin', 'teacher')
+@require_POST
+def certificate_issue_view(request):
+    """Issue a certificate for a finished attempt (>=80%) and download PDF."""
+    attempt = get_object_or_404(ExamAttempt.objects.select_related('exam', 'student', 'exam__subject'), pk=request.POST.get('attempt_id'))
+    if not request.user.is_superuser and attempt.exam.school_id != request.user.school_id:
+        raise PermissionDenied
+    percent = attempt.percentage
+    if percent < 80:
+        messages.error(request, 'Sertifikat faqat 80% va undan yuqori natijaga beriladi.')
+        return redirect('exam_detail', exam_id=attempt.exam_id)
+    cert = Certificate.objects.create(
+        code=_certificate_code(), user=attempt.student,
+        title=f'{attempt.exam.title} — imtihon sertifikati',
+        subject=attempt.exam.subject,
+        score_text=f'{percent}% ({int(attempt.score)}/{attempt.max_score} ball)',
+        issued_by=request.user)
+    record_audit(request, 'certificate.issued', cert, cert.code)
+    from apps.exams.certificates import certificate_pdf_response
+    return certificate_pdf_response(cert)
+
+
+def certificate_verify_view(request, code):
+    cert = get_object_or_404(Certificate.objects.select_related('user', 'subject'), code__iexact=code)
+    return render(request, 'exams/certificate_verify.html', {'certificate': cert})

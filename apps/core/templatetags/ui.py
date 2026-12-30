@@ -35,6 +35,14 @@ def div(value, number):
 
 
 @register.filter
+def get_item(value, key):
+    try:
+        return value.get(key, '') if hasattr(value, 'get') else value[int(key)]
+    except (TypeError, ValueError, KeyError, IndexError):
+        return ''
+
+
+@register.filter
 def percent(value):
     try:
         return f'{float(value):.1f}'
