@@ -1,0 +1,27 @@
+{% extends 'base.html' %}
+{% load ui %}
+{% block title %}📝 Mening testim{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <span class="eyebrow">USTOZ UCHUN</span>
+    <h1>📝 Test ishlash</h1>
+    <p class="muted">Fanni tanlang — savollar bankidan 10 ta tasodifiy savol keladi. Har to‘g‘ri javob +5 ball.</p>
+  </div>
+</div>
+<section class="card">
+  <div class="card-body" style="display:flex;flex-direction:column;gap:10px">
+  {% for item in subjects %}
+    <form method="post" class="row-between" style="border:1px solid var(--border,#262633);border-radius:12px;padding:12px 16px">
+      {% csrf_token %}
+      <input type="hidden" name="subject_id" value="{{ item.subject.id }}">
+      <span><strong>{{ item.subject.name }}</strong> <span class="muted small">· bankda {{ item.count }} ta savol</span></span>
+      <button class="button button-primary button-small" type="submit">▶ Testni boshlash</button>
+    </form>
+  {% empty %}
+    <div class="empty-state"><h3>Savollar banki bo‘sh</h3><p>Maktabingizda hali bu fanlar bo‘yicha savollar yo‘q. Avval imtihonlarga savol qo‘shing yoki Excel’dan import qiling.</p>
+    <a class="button button-primary" href="{% url 'exam_import' %}">📥 Savollarni import qilish</a></div>
+  {% endfor %}
+  </div>
+</section>
+{% endblock %}

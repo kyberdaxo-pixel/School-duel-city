@@ -299,6 +299,24 @@ def cron_tick():
     except Exception as exc:
         logger.warning('Student results failed: %s', exc)
         summary['students'] = 0
+    # Stage 7 tick heartbeat: lets the superadmin health page show freshness.
+    try:
+        TelegramBotSettings.objects.filter(pk=st.pk).update(last_tick_at=timezone.now())
+    except Exception:
+        pass
+    # Stage 7: exam reminders, subscription warnings, weekly parent digest,
+    # weekly-ish top-10 post. Each is self-gated and best-effort.
+    for _key, _fn in (
+        ('exam_reminders', send_exam_reminders),
+        ('subscription_reminders', send_subscription_reminders),
+        ('parent_digest', send_weekly_parent_digest),
+        ('weekly_top', send_weekly_top10),
+    ):
+        try:
+            summary[_key] = _fn()
+        except Exception as exc:
+            logger.warning('%s failed: %s', _key, exc)
+            summary[_key] = 0
     # Monthly cleanup: remind everyone, then delete 30+ day old exams.
     try:
         from datetime import timedelta
@@ -1099,3 +1117,158 @@ def start_bot_threads():
     threading.Thread(target=run_scheduler, name='telegram-scheduler', daemon=True).start()
     logger.info('Telegram bot threads started')
     return True
+
+
+# ---------------------------------------------------------------------------
+# Stage 7: exam + subscription reminders, weekly parent digest, top-10 post,
+# announcement broadcast (site -> bot).
+# ---------------------------------------------------------------------------
+
+def _urgent_subscribers():
+    from apps.accounts.models import User
+    return User.objects.exclude(telegram_chat_id='').filter(is_active=True)
+
+
+def _already_sent(key):
+    from apps.telegram_bot.models import ReminderSent
+    return ReminderSent.objects.filter(key=key).exists()
+
+
+def _mark_sent(key):
+    from apps.telegram_bot.models import ReminderSent
+    ReminderSent.objects.get_or_create(key=key)
+
+
+def send_exam_reminders():
+    """Warn students 1h before an exam; deduped via ReminderSent."""
+    from apps.exams.models import Exam
+    from apps.telegram_bot.models import TelegramBotSettings
+    st = TelegramBotSettings.get_solo()
+    if not getattr(st, 'exam_reminders_enabled', True):
+        return 0
+    now = timezone.now()
+    horizon = now + timedelta(hours=2)
+    exams = (
+        Exam.objects.filter(status=Exam.Status.PUBLISHED, starts_at__lte=horizon, starts_at__gt=now)
+        .select_related('school', 'class_group', 'subject')
+        .order_by('starts_at')[:20]
+    )
+    sent = 0
+    for exam in exams:
+        key = f'examsoon:{exam.pk}:{exam.starts_at.date()}'
+        if _already_sent(key):
+            continue
+        students = exam.class_group.enrollments.filter(is_active=True).values_list('student', flat=True)
+        users = _urgent_subscribers().filter(pk__in=list(students))
+        text = (f"⏰ <b>Imtihon yaqinlashmoqda!</b>\n"
+                f"📝 {_esc(exam.title)}\n"
+                f"📚 {_esc(exam.subject.name)}\n"
+                f"🕐 Boshlanish: {exam.starts_at.strftime('%d.%m %H:%M')}\n"
+                f"⏱ Davomiylik: {exam.duration_minutes} daqiqa\n"
+                f"🔑 Kod: <code>{_esc(exam.access_code)}</code>")
+        for user in users:
+            if notify_user(user, text):
+                sent += 1
+        _mark_sent(key)
+    return sent
+
+
+def send_subscription_reminders():
+    """Warn school admins 30/3/0 days before subscription expiry."""
+    from apps.billing.models import Subscription
+    now = timezone.now()
+    sent = 0
+    subs = Subscription.objects.filter(ends_at__isnull=False).select_related('school')
+    for sub in subs:
+        days_left = (sub.ends_at - now).days
+        if days_left not in (30, 3, 0):
+            continue
+        key = f'sub:{sub.pk}:{days_left}:{sub.ends_at.date()}'
+        if _already_sent(key):
+            continue
+        admins = _urgent_subscribers().filter(role='school_admin', school=sub.school)
+        text = (f"💳 <b>Obuna muddati</b>\n"
+                f"🏫 {_esc(sub.school.name)}\n"
+                f"📅 Tugashiga {days_left} kun qoldi ({sub.ends_at.strftime('%d.%m.%Y')})\n"
+                f"Platformadan obunani yangilang.")
+        for admin in admins:
+            if notify_user(admin, text):
+                sent += 1
+        _mark_sent(key)
+    return sent
+
+
+def send_weekly_parent_digest():
+    """Monday-ish weekly digest to linked parents (gated by 6 days)."""
+    from apps.schools.models import ParentLink as ParentStudent
+    from apps.telegram_bot.models import TelegramBotSettings
+    st = TelegramBotSettings.get_solo()
+    if st.last_weekly_digest_at and timezone.now() - st.last_weekly_digest_at < timedelta(days=6):
+        return 0
+    if timezone.now().weekday() != 0:
+        return 0  # Mondays only
+    links = ParentStudent.objects.select_related('parent', 'student')[:500]
+    parents = {}
+    for link in links:
+        parents.setdefault(link.parent_id, []).append(link)
+    sent = 0
+    for parent_id, parent_links in parents.items():
+        parent = parent_links[0].parent
+        if not parent.telegram_chat_id:
+            continue
+        lines = [f"👨‍👩‍👧 <b>Haftalik hisobot</b> — {parent.display_name}"]
+        for link in parent_links:
+            student = link.student
+            recent = student.exam_attempts.filter(
+                status__in=['submitted', 'auto_submitted'],
+                submitted_at__gte=timezone.now() - timedelta(days=7),
+            ).select_related('exam')[:5]
+            if recent:
+                lines.append(f"\n🎓 {_esc(student.display_name)}:")
+                for attempt in recent:
+                    lines.append(f"• {_esc(attempt.exam.title)}: {attempt.score}/{attempt.max_score} ({attempt.percentage}%)")
+    # (loop continues below)
+        text = '\n'.join(lines)
+        if notify_user(parent, text):
+            sent += 1
+    if sent or links:
+        TelegramBotSettings.objects.filter(pk=st.pk).update(last_weekly_digest_at=timezone.now())
+    return sent
+
+
+def send_weekly_top10():
+    """Post the platform top-10 (points) to superadmin channels weekly."""
+    from apps.accounts.models import User
+    from apps.telegram_bot.models import TelegramBotSettings
+    st = TelegramBotSettings.get_solo()
+    if st.last_weekly_toppost_at and timezone.now() - st.last_weekly_toppost_at < timedelta(days=6):
+        return 0
+    if timezone.now().weekday() != 0:
+        return 0
+    tops = User.objects.filter(is_active=True, points__gt=0).order_by('-points')[:10]
+    if not tops:
+        return 0
+    lines = ['🏆 <b>Hafta TOP-10 foydalanuvchilari</b>']
+    medals = ['🥇', '🥈', '🥉']
+    for idx, user in enumerate(tops, start=1):
+        medal = medals[idx - 1] if idx <= 3 else f'{idx}.'
+        school = user.school.name if user.school else ''
+        lines.append(f'{medal} {_esc(user.display_name)} ({user.points} ball){(" · " + _esc(school)) if school else ""}')
+    text = '\n'.join(lines)
+    sent = 0
+    for admin in _urgent_subscribers().filter(is_superuser=True):
+        if notify_user(admin, text):
+            sent += 1
+    if sent:
+        TelegramBotSettings.objects.filter(pk=st.pk).update(last_weekly_toppost_at=timezone.now())
+    return sent
+
+
+def broadcast_announcement(announcement):
+    """Site announcement -> all linked bot users. Returns delivered count."""
+    text = (f"📢 <b>{_esc(announcement.title)}</b>\n\n{_esc(announcement.body)}")
+    sent = 0
+    for user in _urgent_subscribers():
+        if notify_user(user, text):
+            sent += 1
+    return sent

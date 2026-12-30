@@ -5,6 +5,7 @@ def platform_context(request):
     texts = None
     show_announcement = False
     show_terms = False
+    unread_announcements = 0
     if user and user.is_authenticated and user.is_superuser:
         school_id = request.GET.get('school')
         if school_id:
@@ -30,6 +31,13 @@ def platform_context(request):
                 show_terms = True
     except Exception:  # pragma: no cover - tables may not exist on fresh DB
         texts = None
+    if user is not None and getattr(user, 'is_authenticated', False):
+        try:
+            from apps.core.models import Announcement, AnnouncementRead
+            read_ids = AnnouncementRead.objects.filter(user=user).values_list('announcement_id', flat=True)
+            unread_announcements = Announcement.objects.filter(is_published=True).exclude(pk__in=read_ids).count()
+        except Exception:
+            unread_announcements = 0
     return {
         'current_school': school,
         'platform_name': 'School Duel City',
@@ -38,4 +46,5 @@ def platform_context(request):
         'platform_text': texts,
         'show_announcement': show_announcement,
         'show_terms': show_terms,
+        'unread_announcements': unread_announcements,
     }

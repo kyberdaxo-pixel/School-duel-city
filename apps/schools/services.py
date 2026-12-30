@@ -174,3 +174,30 @@ def parse_student_rows(uploaded):
             'username': pick('username'), 'email': pick('email'),
         })
     return rows, errors
+
+
+def class_weak_topics(class_group, limit=5):
+    """Weakest question topics for a class (by answer accuracy)."""
+    from django.db.models import Count, Q
+    from apps.exams.models import Answer
+    student_ids = class_group.enrollments.filter(is_active=True).values_list('student_id', flat=True)
+    rows = (
+        Answer.objects.filter(attempt__student_id__in=student_ids,
+                              attempt__status__in=['submitted', 'auto_submitted'])
+        .values('question__text', 'question__exam__subject__name')
+        .annotate(total=Count('id'), correct=Count('id', filter=Q(is_correct=True)))
+        .filter(total__gte=3)
+        .order_by('correct', '-total')[:limit * 2]
+    )
+    result = []
+    for row in rows:
+        if row['total'] and row['correct'] * 100 / row['total'] < 70:
+            result.append({
+                'subject': row['question__exam__subject__name'],
+                'question': (row['question__text'] or '')[:120],
+                'correct': row['correct'], 'total': row['total'],
+                'percent': round(row['correct'] * 100 / row['total'], 1),
+            })
+        if len(result) >= limit:
+            break
+    return result

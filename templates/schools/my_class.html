@@ -36,4 +36,12 @@
   </div>
 </div>
 {% endif %}
+{% if weak_topics %}
+<section class="card" style="margin-top:18px">
+  <div class="card-header"><h3>🎯 Zaif mavzular — keyingi darsda takrorlash uchun</h3></div>
+  <div class="table-wrap"><table class="data-table"><thead><tr><th>Savol</th><th>Fan</th><th>To‘g‘ri (%)</th></tr></thead><tbody>
+  {% for t in weak_topics %}<tr><td>{{ t.question }}</td><td>{{ t.subject }}</td><td><span class="badge badge-danger">{{ t.percent }}%</span> <span class="muted small">({{ t.correct }}/{{ t.total }})</span></td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+{% endif %}
 {% endblock %}

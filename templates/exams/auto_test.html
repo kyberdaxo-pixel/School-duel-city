@@ -1,0 +1,27 @@
+{% extends 'base.html' %}
+{% load ui %}
+{% block title %}🤖 Avto-test yaratish{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <span class="eyebrow">SAVOL BANKI</span>
+    <h1>🤖 Avtomatik test yaratish</h1>
+    <p class="muted">Bankdan tasodifiy savollar bilan yangi imtihon (qoralama) tuziladi — keyin tahrirlashingiz mumkin.</p>
+  </div>
+</div>
+<div class="card">
+  <form method="post">
+    {% csrf_token %}
+    <div class="field"><label>Sarlavha (ixtiyoriy)</label><input name="title" class="input" placeholder="Bo‘sh bo‘lsa avtomatik nomi chiqadi"></div>
+    <div class="grid grid-3">
+      <div class="field"><label>Fan</label>
+        <select name="subject_id" class="input" required>{% for s in subjects %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Sinf</label>
+        <select name="class_group_id" class="input" required>{% for c in classes %}<option value="{{ c.id }}">{{ c.school.name }} · {{ c.name }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Savollar soni</label>
+        <select name="count" class="input"><option>5</option><option selected>10</option><option>15</option><option>20</option><option>30</option></select></div>
+    </div>
+    <button class="button button-primary" type="submit">🤖 Testni yaratish</button>
+  </form>
+</div>
+{% endblock %}

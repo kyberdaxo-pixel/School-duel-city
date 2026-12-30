@@ -502,3 +502,31 @@ table.data-table { width: 100%; border-collapse: collapse; text-align: left; }
 .modal-actions{padding:14px 20px;border-top:1px solid #23232f;display:flex;justify-content:flex-end;gap:10px}
 .footer-text-link{color:#EF1D2B;text-decoration:none}
 .footer-text-link:hover{text-decoration:underline}
+
+/* Stage 7: announcement badge + iOS-style duel toasts + extras */
+.badge-count{position:absolute;top:-4px;right:-4px;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:#EF1D2B;color:#fff;font-size:11px;font-weight:700;line-height:20px;text-align:center;box-shadow:0 2px 6px rgba(0,0,0,.4)}
+.notification-button{position:relative}
+.nav-badge{margin-left:auto;background:#EF1D2B;color:#fff;border-radius:999px;font-size:11px;font-weight:700;padding:1px 7px;min-width:20px;text-align:center}
+.online-dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#555;margin-right:4px;vertical-align:middle}
+.online-dot.on{background:#22c55e;box-shadow:0 0 6px #22c55e88}
+.student-row{padding:10px 4px;border-bottom:1px solid #23232f}
+.profile-hero{display:flex;gap:18px;align-items:center;padding:24px;flex-wrap:wrap}
+.award-chip{display:flex;gap:12px;align-items:flex-start;padding:12px;border:1px solid #23232f;border-radius:14px;margin:8px 0;text-decoration:none;color:inherit;background:transparent}
+.award-chip:hover{border-color:#EF1D2B55}
+.announcement-card{margin-bottom:14px}
+.announcement-unread{border-left:4px solid #EF1D2B}
+#duelToastRoot{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:3000;width:min(430px,calc(100vw - 24px));display:flex;flex-direction:column;gap:10px;pointer-events:none}
+.ios-toast{pointer-events:auto;background:rgba(38,38,48,.92);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.14);border-radius:22px;padding:14px 16px;color:#fff;box-shadow:0 18px 50px rgba(0,0,0,.55);animation:ios-in .35s cubic-bezier(.2,.9,.3,1.2)}
+@keyframes ios-in{from{transform:translateY(-24px) scale(.96);opacity:0}to{transform:none;opacity:1}}
+.ios-toast-head{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#b9b9c9;margin-bottom:4px}
+.ios-toast-app{font-weight:700}
+.ios-toast-title{font-weight:700;font-size:16px}
+.ios-toast-text{color:#d6d6e2;font-size:14px;margin:3px 0 10px}
+.ios-toast-actions{display:flex;gap:8px;flex-wrap:wrap}
+.ios-btn{border:0;border-radius:999px;padding:8px 14px;font-weight:700;cursor:pointer;background:#3a3a49;color:#fff;font-size:13px}
+.ios-btn-primary{background:#EF1D2B}
+.ios-btn-danger{background:transparent;border:1px solid #EF1D2B;color:#ff8f97}
+.ios-btn-ghost{background:transparent;color:#b9b9c9}
+.ios-later{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:14px}
+.ios-hours{width:70px;border-radius:8px;border:1px solid #555;background:#1c1c26;color:#fff;padding:6px 8px}
+.ios-toast-info{background:rgba(34,197,94,.9)}

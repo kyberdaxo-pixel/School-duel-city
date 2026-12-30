@@ -26,12 +26,20 @@ class Exam(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     locked_at = models.DateTimeField(null=True, blank=True)
+    access_code = models.CharField(max_length=12, blank=True, default='', verbose_name='Kirish kodi')
 
     class Meta:
         ordering = ['-starts_at']
 
     def __str__(self):
         return self.title
+
+    def save(self, *args, **kwargs):
+        if not self.access_code:
+            import secrets
+            alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+            self.access_code = ''.join(secrets.choice(alphabet) for _ in range(6))
+        super().save(*args, **kwargs)
 
     @property
     def is_open(self):
@@ -148,3 +156,54 @@ class ExamEvent(models.Model):
     event_type = models.CharField(max_length=30, choices=EventType.choices)
     metadata = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class QuizSession(models.Model):
+    """Generic random-question quiz (duels, teacher tests)."""
+
+    class Purpose(models.TextChoices):
+        DUEL = 'duel', 'Duel'
+        TEACHER_TEST = 'teacher_test', 'Ustoz testi'
+
+    class Status(models.TextChoices):
+        IN_PROGRESS = 'in_progress', 'Jarayonda'
+        FINISHED = 'finished', 'Yakunlandi'
+
+    user = models.ForeignKey('accounts.User', on_delete=models.CASCADE, related_name='quiz_sessions')
+    subject = models.ForeignKey('schools.Subject', on_delete=models.CASCADE, related_name='quiz_sessions')
+    purpose = models.CharField(max_length=20, choices=Purpose.choices, default=Purpose.TEACHER_TEST)
+    duel_match = models.ForeignKey('duels.DuelMatch', on_delete=models.CASCADE, null=True, blank=True, related_name='sessions')
+    question_ids = models.JSONField(default=list)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.IN_PROGRESS)
+    correct_count = models.PositiveIntegerField(default=0)
+    total = models.PositiveIntegerField(default=0)
+    points_awarded = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = 'Test sessiyasi'
+        verbose_name_plural = 'Test sessiyalari'
+
+    def questions(self):
+        by_id = {q.pk: q for q in Question.objects.filter(pk__in=self.question_ids).prefetch_related('options')}
+        return [by_id[qid] for qid in self.question_ids if qid in by_id]
+
+
+class Certificate(models.Model):
+    code = models.CharField(max_length=16, unique=True)
+    user = models.ForeignKey('accounts.User', on_delete=models.CASCADE, related_name='certificates')
+    title = models.CharField(max_length=200)
+    subject = models.ForeignKey('schools.Subject', on_delete=models.SET_NULL, null=True, blank=True, related_name='certificates')
+    score_text = models.CharField(max_length=60, blank=True)
+    issued_by = models.ForeignKey('accounts.User', on_delete=models.SET_NULL, null=True, blank=True, related_name='certificates_issued')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = 'Sertifikat'
+        verbose_name_plural = 'Sertifikatlar'
+
+    def __str__(self):
+        return f'{self.code} · {self.user}'

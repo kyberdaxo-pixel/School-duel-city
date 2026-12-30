@@ -88,3 +88,53 @@ class DuelEntry(models.Model):
 
     def __str__(self):
         return f'{self.duel} · {self.school}'
+
+
+class DuelChallenge(models.Model):
+    """1v1 student challenge: challenger invites opponent (any class)."""
+
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Kutilmoqda'
+        SCHEDULED = 'scheduled', 'Rejalashtirilgan'
+        ACCEPTED = 'accepted', 'Qabul qilindi'
+        DECLINED = 'declined', 'Rad etildi'
+        CANCELLED = 'cancelled', 'Bekor qilindi'
+        FINISHED = 'finished', 'Yakunlandi'
+
+    challenger = models.ForeignKey('accounts.User', on_delete=models.CASCADE, related_name='duel_challenges_sent')
+    opponent = models.ForeignKey('accounts.User', on_delete=models.CASCADE, related_name='duel_challenges_received')
+    subject = models.ForeignKey('schools.Subject', on_delete=models.CASCADE, related_name='duel_challenges')
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
+    scheduled_for = models.DateTimeField(null=True, blank=True)
+    match = models.ForeignKey('duels.DuelMatch', on_delete=models.SET_NULL, null=True, blank=True, related_name='challenges')
+    created_at = models.DateTimeField(auto_now_add=True)
+    responded_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = 'Duel chaqiruvi'
+        verbose_name_plural = 'Duel chaqiruvlari'
+
+    def __str__(self):
+        return f'{self.challenger} → {self.opponent} · {self.subject}'
+
+
+class DuelMatch(models.Model):
+    class Status(models.TextChoices):
+        IN_PROGRESS = 'in_progress', 'Jarayonda'
+        FINISHED = 'finished', 'Yakunlandi'
+        CANCELLED = 'cancelled', 'Bekor qilindi'
+
+    subject = models.ForeignKey('schools.Subject', on_delete=models.CASCADE, related_name='duel_matches')
+    question_ids = models.JSONField(default=list)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.IN_PROGRESS)
+    challenger_score = models.PositiveIntegerField(null=True, blank=True)
+    opponent_score = models.PositiveIntegerField(null=True, blank=True)
+    winner = models.ForeignKey('accounts.User', on_delete=models.SET_NULL, null=True, blank=True, related_name='duel_wins')
+    started_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-started_at']
+        verbose_name = 'Duel o‘yini'
+        verbose_name_plural = 'Duel o‘yinlari'

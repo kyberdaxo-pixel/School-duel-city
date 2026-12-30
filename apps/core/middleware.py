@@ -38,3 +38,26 @@ class PreviewExceptionMiddleware:
         if settings.DEBUG and isinstance(exception, Exception):
             return render(request, '500.html', status=500)
         return None
+
+
+class PresenceMiddleware:
+    """Track last_seen_at (throttled to once a minute) for online status."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        user = getattr(request, 'user', None)
+        if user is not None and getattr(user, 'is_authenticated', False):
+            try:
+                import time
+                now_ts = int(time.time())
+                last = request.session.get('presence_ts', 0)
+                if now_ts - last >= 60:
+                    request.session['presence_ts'] = now_ts
+                    from django.utils import timezone
+                    user.__class__.objects.filter(pk=user.pk).update(last_seen_at=timezone.now())
+            except Exception:
+                pass
+        return response

@@ -106,6 +106,14 @@ def finish_attempt(attempt, post=None, automatic=False):
     attempt.submitted_at = timezone.now()
     attempt.save(update_fields=['status', 'submitted_at', 'score', 'max_score'])
     ExamEvent.objects.create(attempt=attempt, event_type=ExamEvent.EventType.AUTO_SUBMIT if automatic else ExamEvent.EventType.SUBMIT)
+    # Platform rating points: +2 for every correct answer.
+    try:
+        from apps.accounts.services import award_points
+        correct_count = attempt.answers.filter(is_correct=True).count()
+        if correct_count:
+            award_points(attempt.student, correct_count * 2, 'exam', reference=f'attempt:{attempt.pk}')
+    except Exception:
+        pass
     return attempt
 
 

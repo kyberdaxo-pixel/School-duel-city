@@ -1,0 +1,36 @@
+{% extends 'base.html' %}
+{% load ui %}
+{% block title %}Tizim holati{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <span class="eyebrow">SUPERADMIN</span>
+    <h1>🩺 Tizim holati</h1>
+    <p class="muted">Platforma salomatligi bitta ekranda.</p>
+  </div>
+</div>
+
+<div class="grid grid-3">
+  <div class="card card-padded"><span class="muted small">Ma’lumotlar bazasi</span><div class="kpi-value">{{ db_info }}</div><span class="muted small">Foydalanuvchilar: {{ users_count }}</span></div>
+  <div class="card card-padded"><span class="muted small">Imtihonlar</span><div class="kpi-value">{{ exams_count }}</div><span class="muted small">Chop etilgan: {{ open_exams }} · Savollar: {{ questions_count }}</span></div>
+  <div class="card card-padded"><span class="muted small">Urinishlar (natijalar)</span><div class="kpi-value">{{ attempts_count }}</div><span class="muted small">Barcha topshirilgan testlar</span></div>
+  <div class="card card-padded"><span class="muted small">Telegram bot</span><div class="kpi-value">{% if bot_enabled %}🟢 Yoqilgan{% else %}🔴 O‘chiq{% endif %}</div><span class="muted small">Avto-skaner: {% if settings.enabled %}yoqilgan{% else %}o‘chiq{% endif %} · interval {{ settings.interval_minutes }} daqiqa</span></div>
+  <div class="card card-padded"><span class="muted small">Oxirgi cron tick</span><div class="kpi-value" style="font-size:18px">{{ settings.last_tick_at|date:'d.m.Y H:i'|default:'—' }}</div><span class="muted small">Oxirgi skaner: {{ settings.last_scan_at|date:'d.m.Y H:i'|default:'—' }}</span></div>
+  <div class="card card-padded"><span class="muted small">📦 Zaxira</span><div class="kpi-value">{{ backup_targets }} kanal</div><span class="muted small">Oxirgi zaxira: {{ settings.last_backup_at|date:'d.m.Y H:i'|default:'hali yo‘q' }} · Majburiy: {% if settings.require_backup %}HA{% else %}YO‘Q{% endif %}</span></div>
+</div>
+
+<div class="card" style="margin-top:18px">
+  <h3>📦 Hozir zaxira olish</h3>
+  <p class="muted">To‘liq platforma zaxirasi (PDF + XLSX: barcha imtihonlar, savollar, natijalar, loglar) sozlangan kanallarga yuboriladi.</p>
+  <form method="post" action="{% url 'backup_now' %}">
+    {% csrf_token %}
+    <button class="button button-primary" type="submit">📦 Zaxirani kanallarga yuborish</button>
+  </form>
+  <p class="muted small" style="margin-top:10px">Kanallarni botdan boshqarasiz: ⚙️ Sozlamalar → 📦 Zaxira kanallari (yoki <code>/zaxira_add @kanal</code>).</p>
+</div>
+
+<div class="card">
+  <h3>⏰ Oxirgi oylik tozalash</h3>
+  <p class="muted">Oxirgi vaqt: <strong>{{ settings.last_cleanup_at|date:'d.m.Y H:i'|default:'hali bajarilmagan' }}</strong> · Zaxira majburiy: <strong>{% if settings.require_backup %}HA (yuborib bo‘lmasa tozalash to‘xtaydi){% else %}YO‘Q{% endif %}</strong></p>
+</div>
+{% endblock %}

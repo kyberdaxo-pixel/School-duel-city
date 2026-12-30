@@ -166,3 +166,30 @@ class ParentLink(models.Model):
 
     def __str__(self):
         return f'{self.parent} → {self.student}'
+
+
+class Attendance(models.Model):
+    class Status(models.TextChoices):
+        PRESENT = 'present', 'Keldi'
+        ABSENT = 'absent', 'Kelmadi'
+        LATE = 'late', 'Kech qoldi'
+        EXCUSED = 'excused', 'Uzrli'
+
+    student = models.ForeignKey('accounts.User', on_delete=models.CASCADE, related_name='attendance_records')
+    class_group = models.ForeignKey(ClassGroup, on_delete=models.CASCADE, related_name='attendance_records')
+    date = models.DateField()
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PRESENT)
+    marked_by = models.ForeignKey('accounts.User', on_delete=models.SET_NULL, null=True, blank=True, related_name='attendance_marked')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-date', 'student__first_name']
+        constraints = [
+            models.UniqueConstraint(fields=['student', 'date'], name='unique_student_attendance_day'),
+        ]
+        verbose_name = 'Davomat'
+        verbose_name_plural = 'Davomat'
+
+    def __str__(self):
+        return f'{self.student} · {self.date} · {self.get_status_display()}'

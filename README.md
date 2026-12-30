@@ -187,3 +187,44 @@ scores and percentages stay forever.** The pre-delete backup (PDF + XLSX,
 including a "Loglar" sheet with the audit entries being pruned) is still
 sent to the configured Telegram channels/groups first, and the safety
 gate (abort + report to superadmin) is unchanged.
+
+## Stage 7: points, duels 1v1, announcements bell, awards, Top Users
+
+**Platform points** (`User.points` + `PointsEvent` ledger): exam correct
+answer +2, duel answer +10, duel win +30, teacher-test correct +5, award
+bonus points. Presence middleware stamps `last_seen_at` (throttled) so
+online/offline dots are real.
+
+**Announcement bell** (top-right, all roles): red numeric badge with the
+unread count; superadmin publishes from the announcements page (optionally
+broadcast to all linked Telegram users). Opening the page marks all read.
+
+**1v1 duels**: students/teachers pick subject → class → student (with
+online status). Online opponents get an iPhone-style floating toast with
+✅ Accept / ❌ Decline / 🕐 Later (1–24h, then Send). Accept starts a duel
+with the same 10 random bank questions for both players; finishing both
+scores the match, awards the winner +30 and per-answer points. Declines
+and schedules notify the challenger via the same toast polling (`/api/duels/incoming/`).
+
+**Top Users** page (sidebar, all roles): everyone ranked by points, search
+by name/username/school, separate student/teacher rating tabs. Tapping a
+user opens a public profile (strongest subjects, awards, recent results).
+Top-3/TOP-10 rating emojis are admin-editable (`RatingEmojiSettings`).
+
+**Teacher test section**: teachers take random 10-question tests from the
+bank by subject. **Attendance journal** for teachers/admins.
+**Weak topics** panel on “Sinfim” (questions with <70% accuracy).
+
+**Admin Awards**: superadmin-only sidebar item — create emoji badges,
+assign them to users (points bonus), edit rating emojis; clicking a badge
+opens the recipients page. Badges render on profiles, Top Users and taps.
+
+**Extras from the roadmap**: Excel question import into existing exams
+(+ downloadable template), automatic test generator from the bank,
+exam access codes (6-char) with join-by-code, certificates (PDF with QR
+verification, issued at ≥80%), bot exam reminders + subscription-expiry
+warnings + weekly parent digest + weekly TOP-10 post (all on the hourly
+cron, deduped), manual backup button + system health page
+(`/system-health/`, superadmin).
+
+All migrations are additive — existing users/data are untouched.

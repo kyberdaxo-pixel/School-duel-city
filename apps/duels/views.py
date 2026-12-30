@@ -14,7 +14,7 @@ from apps.core.decorators import role_required
 from apps.core.services import calculate_elo, record_audit
 from apps.schools.models import School
 from .forms import DuelForm, LeagueSeasonForm, DuelAppealForm
-from .models import Duel, DuelEntry, LeagueSeason, DuelAppeal
+from .models import Duel, DuelEntry, LeagueSeason, DuelAppeal, DuelChallenge, DuelMatch
 from .services import diploma_pdf
 
 
@@ -318,3 +318,247 @@ def appeal_delete_view(request, appeal_id):
     appeal.delete()
     messages.success(request, 'Nizom o‘chirildi.')
     return redirect('duel_detail', duel_id=duel_id)
+
+
+# ---------------------------------------------------------------------------
+# 1v1 student challenges (Stage 7): pick class -> pick student -> bowl with
+# random bank questions; opponent gets a floating toast with
+# Accept / Decline / Later buttons.
+# ---------------------------------------------------------------------------
+from django.http import JsonResponse
+
+
+def _is_online(user):
+    if not getattr(user, 'last_seen_at', None):
+        return False
+    return (timezone.now() - user.last_seen_at).total_seconds() <= 180
+
+
+def _class_students(class_group):
+    seen = {}
+    enrollments = (
+        class_group.enrollments.filter(is_active=True)
+        .select_related('student')
+        .order_by('-academic_year__start_date')
+    )
+    for enr in enrollments:
+        student = enr.student
+        if student.role != 'student' or not student.is_active:
+            continue
+        seen.setdefault(student.pk, student)
+    return sorted(seen.values(), key=lambda u: (u.first_name, u.last_name, u.username))
+
+
+@role_required('student', 'teacher')
+def challenge_page_view(request):
+    from apps.schools.models import ClassGroup, Subject
+    classes = (
+        ClassGroup.objects.select_related('school')
+        .filter(school__is_active=True)
+        .order_by('school__name', 'grade', 'name')
+    )
+    subjects = Subject.objects.filter(is_active=True).order_by('name') if hasattr(Subject, 'is_active') else Subject.objects.order_by('name')
+    my_challenges = (
+        DuelChallenge.objects.filter(Q(challenger=request.user) | Q(opponent=request.user))
+        .select_related('challenger', 'opponent', 'subject', 'match')
+        .order_by('-created_at')[:12]
+    )
+    return render(request, 'duels/challenge.html', {
+        'classes': classes, 'subjects': subjects, 'my_challenges': my_challenges,
+    })
+
+
+@role_required('student', 'teacher')
+def class_students_api(request, class_id):
+    from apps.schools.models import ClassGroup
+    class_group = get_object_or_404(ClassGroup, pk=class_id)
+    students = []
+    for student in _class_students(class_group):
+        if student.pk == request.user.pk:
+            continue
+        students.append({
+            'id': student.pk,
+            'name': student.display_name,
+            'username': student.username,
+            'points': student.points,
+            'online': _is_online(student),
+            'school': student.school.name if student.school else '',
+        })
+    return JsonResponse({'ok': True, 'class_name': class_group.name, 'students': students})
+
+
+@role_required('student', 'teacher')
+@require_POST
+def challenge_create_view(request):
+    from django.contrib.auth import get_user_model
+    from apps.schools.models import Subject
+    User = get_user_model()
+    opponent = get_object_or_404(User, pk=request.POST.get('opponent_id'), is_active=True)
+    subject = get_object_or_404(Subject, pk=request.POST.get('subject_id'))
+    if opponent.pk == request.user.pk:
+        return JsonResponse({'ok': False, 'error': 'O‘zingizga duel yuborib bo‘lmaydi'}, status=400)
+    if opponent.role != 'student':
+        return JsonResponse({'ok': False, 'error': 'Faqat o‘quvchiga duel yuboriladi'}, status=400)
+    existing = DuelChallenge.objects.filter(
+        challenger=request.user, opponent=opponent, subject=subject,
+        status__in=[DuelChallenge.Status.PENDING, DuelChallenge.Status.SCHEDULED],
+    ).order_by('-created_at').first()
+    if existing is not None:
+        return JsonResponse({'ok': True, 'challenge_id': existing.pk, 'reused': True})
+    challenge = DuelChallenge.objects.create(
+        challenger=request.user, opponent=opponent, subject=subject)
+    return JsonResponse({
+        'ok': True, 'challenge_id': challenge.pk, 'opponent_online': _is_online(opponent),
+    })
+
+
+def _start_duel_match(challenge):
+    """Create the match + both quiz sessions with one random question set."""
+    from apps.exams.quiz import create_quiz_session, pick_questions
+    from apps.exams.models import QuizSession
+    schools = [challenge.challenger.school, challenge.opponent.school]
+    ids = pick_questions(challenge.subject, schools=schools, count=10)
+    match = DuelMatch.objects.create(subject=challenge.subject, question_ids=list(ids))
+    challenge.match = match
+    challenge.status = DuelChallenge.Status.ACCEPTED
+    challenge.responded_at = timezone.now()
+    challenge.save(update_fields=['match', 'status', 'responded_at'])
+    create_quiz_session(challenge.challenger, challenge.subject, QuizSession.Purpose.DUEL,
+                        duel_match=match, question_ids=ids)
+    opp_session = create_quiz_session(challenge.opponent, challenge.subject, QuizSession.Purpose.DUEL,
+                                      duel_match=match, question_ids=ids)
+    return match, opp_session
+
+
+@login_required
+def incoming_duels_api(request):
+    """Polling payload for floating duel toasts (opponent + challenger updates)."""
+    me = request.user
+    now = timezone.now()
+    toasts = []
+    # Incoming invites (pending) and due scheduled invites.
+    incoming = (
+        DuelChallenge.objects.filter(opponent=me)
+        .select_related('challenger', 'subject')
+        .order_by('-created_at')[:10]
+    )
+    for ch in incoming:
+        if ch.status == DuelChallenge.Status.PENDING:
+            toasts.append({
+                'kind': 'invite', 'id': ch.pk,
+                'title': f'⚔️ Duel chaqiruvi · {ch.subject.name}',
+                'text': f'{ch.challenger.display_name} sizni duelga taklif qildi!',
+                'actions': ['accept', 'decline', 'later'],
+            })
+        elif ch.status == DuelChallenge.Status.SCHEDULED and ch.scheduled_for and ch.scheduled_for <= now:
+            toasts.append({
+                'kind': 'due', 'id': ch.pk,
+                'title': f'⏰ Vaqt keldi! · {ch.subject.name}',
+                'text': f'{ch.challenger.display_name} bilan duel vaqti bo‘ldi!',
+                'actions': ['accept', 'decline'],
+            })
+    # Challenger-side updates.
+    outgoing = (
+        DuelChallenge.objects.filter(challenger=me)
+        .select_related('opponent', 'subject', 'match')
+        .order_by('-created_at')[:10]
+    )
+    for ch in outgoing:
+        if ch.status == DuelChallenge.Status.DECLINED:
+            toasts.append({
+                'kind': 'declined', 'id': ch.pk,
+                'title': '❌ Duel rad etildi',
+                'text': f'{ch.opponent.display_name} duelni rad etdi ({ch.subject.name}).',
+                'actions': [],
+            })
+        elif ch.status == DuelChallenge.Status.SCHEDULED and ch.responded_at:
+            when = ch.scheduled_for.strftime('%d.%m %H:%M') if ch.scheduled_for else ''
+            toasts.append({
+                'kind': 'scheduled', 'id': ch.pk,
+                'title': '📅 Duel rejalashtirildi',
+                'text': f'{ch.opponent.display_name} bilan duel {when} da bo‘ladi ({ch.subject.name}).',
+                'actions': [],
+            })
+        elif ch.status in (DuelChallenge.Status.ACCEPTED, DuelChallenge.Status.FINISHED) and ch.match_id:
+            from apps.exams.models import QuizSession
+            session = QuizSession.objects.filter(duel_match=ch.match, user=me).first()
+            toasts.append({
+                'kind': 'started', 'id': ch.pk,
+                'title': '⚔️ Duel boshlandi!',
+                'text': f'{ch.opponent.display_name} duelni qabul qildi ({ch.subject.name}). Savollarga javob bering!',
+                'actions': ['play'],
+                'play_url': f'/quiz/{session.pk}/' if session else '/duels/challenge/',
+            })
+    return JsonResponse({'ok': True, 'toasts': toasts})
+
+
+@role_required('student', 'teacher')
+@require_POST
+def challenge_respond_view(request, challenge_id):
+    challenge = get_object_or_404(
+        DuelChallenge.objects.select_related('challenger', 'opponent', 'subject'),
+        pk=challenge_id, opponent=request.user)
+    action = request.POST.get('action', '')
+    if action == 'decline':
+        challenge.status = DuelChallenge.Status.DECLINED
+        challenge.responded_at = timezone.now()
+        challenge.save(update_fields=['status', 'responded_at'])
+        return JsonResponse({'ok': True, 'result': 'declined'})
+    if action == 'later':
+        try:
+            hours = int(request.POST.get('hours', ''))
+        except (TypeError, ValueError):
+            hours = 0
+        if not (1 <= hours <= 24):
+            return JsonResponse({'ok': False, 'error': 'Soat 1–24 oralig‘ida bo‘lishi kerak'}, status=400)
+        challenge.status = DuelChallenge.Status.SCHEDULED
+        challenge.scheduled_for = timezone.now() + timezone.timedelta(hours=hours)
+        challenge.responded_at = timezone.now()
+        challenge.save(update_fields=['status', 'scheduled_for', 'responded_at'])
+        return JsonResponse({
+            'ok': True, 'result': 'scheduled',
+            'scheduled_for': challenge.scheduled_for.strftime('%d.%m.%Y %H:%M'),
+        })
+    if action == 'accept':
+        if challenge.status not in (DuelChallenge.Status.PENDING, DuelChallenge.Status.SCHEDULED):
+            return JsonResponse({'ok': False, 'error': 'Bu chaqiruv endi faol emas'}, status=400)
+        match, opp_session = _start_duel_match(challenge)
+        if not match.question_ids:
+            return JsonResponse({'ok': False, 'error': f'Bu fan bo‘yicha savollar bankida savol topilmadi'}, status=400)
+        return JsonResponse({'ok': True, 'result': 'started', 'play_url': f'/quiz/{opp_session.pk}/'})
+    return JsonResponse({'ok': False, 'error': 'Noma’lum amal'}, status=400)
+
+
+def maybe_finish_duel(session):
+    """After a duel quiz is graded: finish match when both players are done."""
+    if session.purpose != 'duel' or session.duel_match_id is None:
+        return
+    match = session.duel_match
+    if match.status == DuelMatch.Status.FINISHED:
+        return
+    sessions = list(match.sessions.all())
+    if len(sessions) < 2 or any(s.status != s.Status.FINISHED for s in sessions):
+        return
+    by_user = {s.user_id: s for s in sessions}
+    challenge = match.challenges.order_by('id').first()
+    if challenge is None:
+        return
+    ch_session = by_user.get(challenge.challenger_id)
+    op_session = by_user.get(challenge.opponent_id)
+    if ch_session is None or op_session is None:
+        return
+    match.challenger_score = ch_session.correct_count
+    match.opponent_score = op_session.correct_count
+    if ch_session.correct_count > op_session.correct_count:
+        match.winner = challenge.challenger
+    elif op_session.correct_count > ch_session.correct_count:
+        match.winner = challenge.opponent
+    match.status = DuelMatch.Status.FINISHED
+    match.finished_at = timezone.now()
+    match.save(update_fields=['challenger_score', 'opponent_score', 'winner', 'status', 'finished_at'])
+    challenge.status = DuelChallenge.Status.FINISHED
+    challenge.save(update_fields=['status'])
+    if match.winner is not None:
+        from apps.accounts.services import award_points
+        award_points(match.winner, 30, 'duel_win', reference=f'match:{match.pk}')
+

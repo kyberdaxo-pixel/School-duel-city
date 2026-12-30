@@ -1,0 +1,40 @@
+{% extends 'base.html' %}
+{% load ui %}
+{% block title %}{{ top_title }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <span class="eyebrow">🏆 REYTING</span>
+    <h1>{{ top_title }}</h1>
+    <p class="muted">Ballar: imtihonning har to‘g‘ri javobi +2, duel javobi +10, duel g‘alabasi +30, ustoz testi javobi +5.</p>
+  </div>
+</div>
+
+<div class="settings-nav">
+  <a class="{% if not selected_role %}active{% endif %}" href="{% url 'top_users' %}">Barchasi</a>
+  <a class="{% if selected_role == 'student' %}active{% endif %}" href="{% url 'top_users' %}?role=student">🎓 O‘quvchilar</a>
+  <a class="{% if selected_role == 'teacher' %}active{% endif %}" href="{% url 'top_users' %}?role=teacher">👨‍🏫 O‘qituvchilar</a>
+</div>
+
+<form method="get" class="card" style="margin-bottom:16px">
+  {% if selected_role %}<input type="hidden" name="role" value="{{ selected_role }}">{% endif %}
+  <div class="row-between" style="gap:10px">
+    <input name="q" value="{{ query }}" class="input" placeholder="🔍 Ism, username yoki maktab bo‘yicha qidirish..." style="flex:1">
+    <button class="button button-primary" type="submit">Qidirish</button>
+  </div>
+</form>
+
+<section class="card"><div class="table-wrap"><table class="data-table"><thead><tr><th>#</th><th>Foydalanuvchi</th><th>Rol / Maktab</th><th>Mukofotlar</th><th>Ball</th></tr></thead><tbody>
+{% for u in users %}
+<tr class="{% if u.pk == user.pk %}row-current{% endif %}">
+  <td class="tabular"><strong>{% if u.rank == 1 %}🥇{% elif u.rank == 2 %}🥈{% elif u.rank == 3 %}🥉{% else %}{{ u.rank }}{% endif %}</strong></td>
+  <td><a class="cell-title" href="{% url 'public_profile' u.id %}"><span class="avatar avatar-small">{{ u.display_name|initials }}</span> {{ u.display_name }} {{ u.rank_emoji }}</a><span class="cell-subtitle">@{{ u.username }}</span></td>
+  <td>{{ u.get_role_display }}<span class="cell-subtitle">{{ u.school.name|default:'—' }}</span></td>
+  <td>{% for ua in u.awards.all %}<a href="{% url 'award_detail' ua.award.id %}" title="{{ ua.award.name }}" style="font-size:18px;text-decoration:none">{{ ua.award.emoji }}</a> {% empty %}<span class="muted">—</span>{% endfor %}</td>
+  <td class="tabular"><strong>{{ u.points }}</strong> ball</td>
+</tr>
+{% empty %}
+<tr><td colspan="5"><div class="empty-state"><h3>Foydalanuvchi topilmadi</h3><p>Qidiruvni o‘zgartirib ko‘ring.</p></div></td></tr>
+{% endfor %}
+</tbody></table></div></section>
+{% endblock %}
