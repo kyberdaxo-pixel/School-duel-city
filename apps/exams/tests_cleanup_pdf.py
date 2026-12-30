@@ -14,6 +14,8 @@ from apps.schools.models import AcademicYear, ClassGroup, School, Subject
 class CleanupPdfBase(TestCase):
     def setUp(self):
         self.school = School.objects.create(name='Cleanup Maktab', code='CLN-1')
+        from apps.billing.features import grant_tariff
+        grant_tariff(self.school, 'premium')
         self.year = AcademicYear.objects.create(
             school=self.school, name='2026–2027', start_date='2026-09-01',
             end_date='2027-06-30', is_current=True)

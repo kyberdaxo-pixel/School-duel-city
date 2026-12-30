@@ -11,6 +11,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from apps.core.decorators import role_required
+from apps.billing.features import feature_required, locked_message, school_has_feature
 from apps.core.services import calculate_elo, record_audit
 from apps.schools.models import School
 from .forms import DuelForm, LeagueSeasonForm, DuelAppealForm
@@ -35,6 +36,7 @@ def _duel_for_user(request, duel_id):
 
 
 @login_required
+@feature_required('duel_city')
 def duels_view(request):
     duels = Duel.objects.select_related('challenger_school', 'opponent_school', 'season')
     if not _global_duel_user(request.user):
@@ -50,6 +52,7 @@ def duels_view(request):
 
 
 @login_required
+@feature_required('duel_city')
 def duel_city_view(request):
     schools = School.objects.filter(is_active=True).order_by('-rating')
     active_duels = Duel.objects.filter(status=Duel.Status.ACTIVE).select_related('challenger_school', 'opponent_school')
@@ -64,6 +67,7 @@ def duel_city_view(request):
 
 
 @role_required('superadmin', 'school_admin')
+@feature_required('duel_city_create')
 def duel_create_view(request):
     school = None if request.user.is_superuser else request.user.school
     if not request.user.is_superuser and not school:
@@ -97,6 +101,7 @@ def season_create_view(request):
 
 
 @login_required
+@feature_required('duel_city')
 def duel_detail_view(request, duel_id):
     duel = _duel_for_user(request, duel_id)
     entries = duel.entries.select_related('school', 'class_group').order_by('school__name')
@@ -149,6 +154,9 @@ def _apply_elo(entries, adjusted_scores):
 @transaction.atomic
 def duel_result_view(request, duel_id):
     duel = _duel_for_user(request, duel_id)
+    if not request.user.is_superuser and not school_has_feature(duel.challenger_school, 'duel_city'):
+        messages.error(request, locked_message(request.user, 'duel_moderation'))
+        return redirect('duel_detail', duel_id=duel.id)
     duel = Duel.objects.select_for_update().get(pk=duel.pk)
     if duel.status in (Duel.Status.COMPLETED, Duel.Status.CANCELLED):
         messages.error(request, 'Bu bellashuvning natijasini qayta hisoblash mumkin emas.')
@@ -203,6 +211,7 @@ def duel_result_view(request, duel_id):
 
 
 @login_required
+@feature_required('duel_city')
 def duel_appeal_view(request, duel_id):
     duel = _duel_for_user(request, duel_id)
     school = request.user.school
@@ -224,6 +233,9 @@ def duel_appeal_view(request, duel_id):
 @transaction.atomic
 def duel_appeal_review_view(request, appeal_id):
     appeal = get_object_or_404(DuelAppeal.objects.select_related('duel', 'school', 'created_by'), pk=appeal_id)
+    if not request.user.is_superuser and not school_has_feature(appeal.duel.challenger_school, 'duel_city'):
+        messages.error(request, locked_message(request.user, 'duel_moderation'))
+        return redirect('duel_detail', duel_id=appeal.duel_id)
     if not _global_duel_user(request.user) and request.user.school_id not in (
         appeal.duel.challenger_school_id, appeal.duel.opponent_school_id
     ):
@@ -243,6 +255,7 @@ def duel_appeal_review_view(request, appeal_id):
 
 
 @login_required
+@feature_required('duel_city')
 def diploma_view(request, duel_id, school_id):
     duel = _duel_for_user(request, duel_id)
     school = get_object_or_404(School, pk=school_id)
@@ -350,6 +363,7 @@ def _class_students(class_group):
 
 
 @role_required('student', 'teacher')
+@feature_required('duel_1v1')
 def challenge_page_view(request):
     from apps.schools.models import ClassGroup, Subject
     classes = (
@@ -369,6 +383,7 @@ def challenge_page_view(request):
 
 
 @role_required('student', 'teacher')
+@feature_required('duel_1v1', api=True)
 def class_students_api(request, class_id):
     from apps.schools.models import ClassGroup
     class_group = get_object_or_404(ClassGroup, pk=class_id)
@@ -389,6 +404,7 @@ def class_students_api(request, class_id):
 
 @role_required('student', 'teacher')
 @require_POST
+@feature_required('duel_1v1', api=True)
 def challenge_create_view(request):
     from django.contrib.auth import get_user_model
     from apps.schools.models import Subject
@@ -431,6 +447,7 @@ def _start_duel_match(challenge):
 
 
 @login_required
+@feature_required('duel_1v1', api=True)
 def incoming_duels_api(request):
     """Polling payload for floating duel toasts (opponent + challenger updates)."""
     me = request.user
@@ -494,6 +511,7 @@ def incoming_duels_api(request):
 
 @role_required('student', 'teacher')
 @require_POST
+@feature_required('duel_1v1', api=True)
 def challenge_respond_view(request, challenge_id):
     challenge = get_object_or_404(
         DuelChallenge.objects.select_related('challenger', 'opponent', 'subject'),

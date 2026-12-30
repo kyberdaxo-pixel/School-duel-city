@@ -9,11 +9,14 @@ from django.utils import timezone
 from apps.accounts.models import User
 from apps.exams.models import Certificate, Exam, ExamAttempt, Question
 from apps.schools.models import AcademicYear, ClassGroup, School, Subject
+from apps.billing.features import grant_tariff
+
 
 
 class Stage7ExamTests(TestCase):
     def setUp(self):
         self.school = School.objects.create(name='Exam School')
+        grant_tariff(self.school, 'premium')
         import datetime
         self.year = AcademicYear.objects.create(school=self.school, name='2026-2027',
                                                 start_date=datetime.date(2026, 9, 1),

@@ -10,11 +10,14 @@ from apps.accounts.models import User
 from apps.duels.models import DuelChallenge, DuelMatch
 from apps.exams.models import Exam, Question, QuestionOption, QuizSession
 from apps.schools.models import AcademicYear, ClassGroup, Enrollment, School, Subject
+from apps.billing.features import grant_tariff
+
 
 
 class DuelChallengeTests(TestCase):
     def setUp(self):
         self.school = School.objects.create(name='Duel School')
+        grant_tariff(self.school, 'premium')
         self.year = AcademicYear.objects.create(school=self.school, name='2026-2027',
                                                 start_date=self._date(2026, 9, 1), end_date=self._date(2027, 5, 31), is_current=True)
         self.subject = Subject.objects.create(name='Matematika')

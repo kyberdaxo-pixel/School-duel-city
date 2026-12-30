@@ -7,6 +7,8 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from apps.billing.features import feature_required
+
 
 def home_view(request):
     """Public landing page with non-private platform activity."""
@@ -100,6 +102,7 @@ def server_error_view(request):
 
 
 @login_required
+@feature_required('announcements')
 def announcements_view(request):
     """Announcement bell page: everyone reads; superadmin publishes."""
     from apps.core.models import Announcement, AnnouncementRead

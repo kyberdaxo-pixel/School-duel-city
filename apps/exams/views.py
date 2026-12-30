@@ -11,6 +11,7 @@ from django.views.decorators.http import require_POST
 from apps.billing.services import can_create_exam
 from apps.schools.models import School, Enrollment
 from apps.core.decorators import role_required
+from apps.billing.features import feature_required, locked_message, user_has_feature
 from apps.core.services import attendance_for_exam, client_ip, record_audit
 from .forms import ExamForm, QuestionForm, AbsenceExcuseForm
 from .models import Exam, Question, QuestionOption, ExamAttempt, ExamEvent, AbsenceExcuse, QuizSession, Certificate
@@ -51,6 +52,9 @@ def _student_enrolled(exam, student):
 
 @role_required('superadmin', 'school_admin', 'teacher', 'student', 'parent')
 def exams_view(request):
+    if request.user.role == 'parent' and not user_has_feature(request.user, 'parent_exams'):
+        messages.error(request, locked_message(request.user, 'parent_exams'))
+        return redirect('my_results')
     exams = Exam.objects.select_related('school', 'subject', 'class_group')
     if not request.user.is_superuser:
         exams = exams.filter(school=request.user.school)
@@ -276,6 +280,7 @@ def exam_take_view(request, exam_id):
 
 
 @role_required('superadmin', 'school_admin', 'teacher', 'student')
+@feature_required('absence')
 def absence_view(request, exam_id):
     exam = _exam_for_user(request, exam_id)
     is_staff = request.user.is_superuser or request.user.role in ('school_admin', 'teacher')
@@ -407,6 +412,7 @@ def _bank_exams_for_user(request):
 
 
 @role_required('superadmin', 'school_admin', 'teacher')
+@feature_required('bank_pdf')
 def exam_bank_pdf_view(request):
     """Download ALL visible question banks as a single PDF (one button)."""
     from apps.exams.pdf_export import questions_pdf_response
@@ -419,6 +425,7 @@ def exam_bank_pdf_view(request):
 
 
 @role_required('superadmin', 'school_admin', 'teacher')
+@feature_required('bank_pdf')
 def exam_questions_pdf_view(request, exam_id):
     """Download one exam's questions as PDF."""
     from apps.exams.pdf_export import questions_pdf_response
@@ -477,6 +484,10 @@ def _quiz_for_user(request, session_id):
 def quiz_play_view(request, session_id):
     from apps.exams.quiz import grade_quiz
     session = _quiz_for_user(request, session_id)
+    _needed = 'duel_1v1' if session.purpose == session.Purpose.DUEL else 'teacher_test'
+    if not user_has_feature(request.user, _needed):
+        messages.error(request, locked_message(request.user, _needed))
+        return redirect('dashboard')
     questions = session.questions()
     if request.method == 'POST' and session.status == session.Status.IN_PROGRESS:
         grade_quiz(session, request.POST)
@@ -499,6 +510,7 @@ def quiz_play_view(request, session_id):
 
 
 @role_required('superadmin', 'teacher')
+@feature_required('teacher_test')
 def teacher_test_view(request):
     from apps.exams.quiz import bank_questions, create_quiz_session
     from apps.schools.models import Subject
@@ -521,6 +533,7 @@ def teacher_test_view(request):
 
 
 @role_required('superadmin', 'school_admin', 'teacher')
+@feature_required('excel_import')
 def exam_import_view(request):
     """Import questions from an .xlsx file into a chosen exam/template."""
     from io import BytesIO
@@ -595,6 +608,7 @@ def exam_import_view(request):
 
 
 @role_required('superadmin', 'school_admin', 'teacher')
+@feature_required('excel_import')
 def exam_import_template_view(request):
     from io import BytesIO
     from openpyxl import Workbook
@@ -613,6 +627,7 @@ def exam_import_template_view(request):
 
 
 @role_required('superadmin', 'school_admin', 'teacher')
+@feature_required('auto_test')
 def exam_auto_create_view(request):
     """Generate an exam automatically from random bank questions."""
     from apps.exams.quiz import pick_questions
@@ -659,6 +674,7 @@ def exam_auto_create_view(request):
 
 @role_required('student', 'teacher')
 @require_POST
+@feature_required('join_by_code')
 def exam_join_view(request):
     code = (request.POST.get('access_code') or '').strip().upper()
     exam = Exam.objects.filter(access_code__iexact=code).first()
@@ -682,6 +698,7 @@ def _certificate_code():
 
 @role_required('superadmin', 'school_admin', 'teacher')
 @require_POST
+@feature_required('certificates')
 def certificate_issue_view(request):
     """Issue a certificate for a finished attempt (>=80%) and download PDF."""
     attempt = get_object_or_404(ExamAttempt.objects.select_related('exam', 'student', 'exam__subject'), pk=request.POST.get('attempt_id'))

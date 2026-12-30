@@ -30,7 +30,7 @@
   <td class="tabular"><strong>{% if u.rank == 1 %}🥇{% elif u.rank == 2 %}🥈{% elif u.rank == 3 %}🥉{% else %}{{ u.rank }}{% endif %}</strong></td>
   <td><a class="cell-title" href="{% url 'public_profile' u.id %}"><span class="avatar avatar-small">{{ u.display_name|initials }}</span> {{ u.display_name }} {{ u.rank_emoji }}</a><span class="cell-subtitle">@{{ u.username }}</span></td>
   <td>{{ u.get_role_display }}<span class="cell-subtitle">{{ u.school.name|default:'—' }}</span></td>
-  <td>{% for ua in u.awards.all %}<a href="{% url 'award_detail' ua.award.id %}" title="{{ ua.award.name }}" style="font-size:18px;text-decoration:none">{{ ua.award.emoji }}</a> {% empty %}<span class="muted">—</span>{% endfor %}</td>
+  <td>{% if u.show_awards %}{% for ua in u.awards.all %}<a href="{% url 'award_detail' ua.award.id %}" title="{{ ua.award.name }}" style="font-size:18px;text-decoration:none">{{ ua.award.emoji }}</a> {% empty %}<span class="muted">—</span>{% endfor %}{% endif %}</td>
   <td class="tabular"><strong>{{ u.points }}</strong> ball</td>
 </tr>
 {% empty %}

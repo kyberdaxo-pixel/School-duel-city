@@ -31,13 +31,24 @@ def platform_context(request):
                 show_terms = True
     except Exception:  # pragma: no cover - tables may not exist on fresh DB
         texts = None
+    plan_features = frozenset()
+    school_tariff = ''
+    school_tariff_label = ''
     if user is not None and getattr(user, 'is_authenticated', False):
         try:
-            from apps.core.models import Announcement, AnnouncementRead
-            read_ids = AnnouncementRead.objects.filter(user=user).values_list('announcement_id', flat=True)
-            unread_announcements = Announcement.objects.filter(is_published=True).exclude(pk__in=read_ids).count()
+            from apps.billing.features import features_for_user, plan_label, user_plan
+            plan_features = features_for_user(user)
+            school_tariff = user_plan(user) or ''
+            school_tariff_label = plan_label(school_tariff) if school_tariff else ''
         except Exception:
-            unread_announcements = 0
+            plan_features = frozenset()
+        if 'announcements' in plan_features:
+            try:
+                from apps.core.models import Announcement, AnnouncementRead
+                read_ids = AnnouncementRead.objects.filter(user=user).values_list('announcement_id', flat=True)
+                unread_announcements = Announcement.objects.filter(is_published=True).exclude(pk__in=read_ids).count()
+            except Exception:
+                unread_announcements = 0
     return {
         'current_school': school,
         'platform_name': 'School Duel City',
@@ -47,4 +58,7 @@ def platform_context(request):
         'show_announcement': show_announcement,
         'show_terms': show_terms,
         'unread_announcements': unread_announcements,
+        'plan_features': plan_features,
+        'school_tariff': school_tariff,
+        'school_tariff_label': school_tariff_label,
     }

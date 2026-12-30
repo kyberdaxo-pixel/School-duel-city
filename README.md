@@ -228,3 +228,39 @@ cron, deduped), manual backup button + system health page
 (`/system-health/`, superadmin).
 
 All migrations are additive — existing users/data are untouched.
+
+## Stage 8: tariff-based feature gating (Pilot Free / Baza / Premium / Unlimited)
+
+Non-superadmin functionality is now unlocked per school tariff
+(`School.tariff`, kept in sync with the latest `Subscription`; the tariff is
+chosen when the school is created/edited and via billing). Cumulative:
+
+- **Pilot Free** — basic daily use only: auth/profile/theme, certificate
+  verification, school settings, classes/subjects, manual user creation,
+  manual exams + taking tests, attendance, class roster, basic results.
+  Closed: 2FA & sessions, Excel import, Telegram bot, 1v1 duels, Duel
+  City, awards/emoji layer, appeals, announcements, Top Users.
+- **Baza** — + invitations, announcements (bell + badge), Top Users with
+  profiles/search, Telegram bot (results/reports/reminders), Excel import
+  (exams/users/class), enrollments & parent↔student links, change-request
+  review, XLSX/PDF exports, teacher class reports, weak-topics panel,
+  teacher test section, student/teacher ratings, absence excuses, detailed
+  per-question analysis, parent exam list + weekly bot digest, school logs.
+- **Premium** — + 2FA and session management, academic-year operations
+  (year create, class promotion, graduate archiving), auto-test generator,
+  question-bank PDFs, certificates (≥80%), Duel City (create/view/diploma/
+  appeals), 1v1 duels with floating toasts, join-by-code; moderators can
+  record duel results and review appeals for premium schools.
+- **Unlimited** — everything above plus the awards/emoji layer (rating
+  emojis and award badges become visible) and unlimited slots/exports.
+
+Enforcement: a central registry in `apps/billing/features.py`
+(`FEATURE_MIN_LEVEL`), a `@feature_required` decorator on views, tariff-aware
+sidebar/topbar (context processor exposes `plan_features`), bot sends gated
+in `notify_user`, and school-scoped checks for staff moderation actions.
+Superadmin always passes. Legacy schools without any Subscription fall back
+to **Baza** so existing users keep daily features. No schema changes were
+needed (`School.tariff` and subscription plans already existed); creating or
+editing a school now also syncs a matching Subscription row.
+
+Tests: 158 OK (17 new tariff tests in `apps/billing/tests_tariffs.py`).

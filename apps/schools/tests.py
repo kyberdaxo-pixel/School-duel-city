@@ -7,6 +7,8 @@ from .models import School, AcademicYear, ClassGroup, Enrollment, Subject, Teach
 class PromotionTests(TestCase):
     def setUp(self):
         self.school = School.objects.create(name='Promotion school', code='PROMOTE')
+        from apps.billing.features import grant_tariff
+        grant_tariff(self.school, 'premium')
         self.old_year = AcademicYear.objects.create(
             school=self.school, name='2025–2026', start_date='2025-09-01', end_date='2026-06-30',
         )
