@@ -1,0 +1,10 @@
+{% extends 'base.html' %}{% load ui %}
+{% block title %}2FA sozlash{% endblock %}
+{% block page_title %}Ikki faktorli autentifikatsiya{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h2>2FA sozlash</h2><p>Authenticator ilovangizda QR kodni skan qiling yoki maxfiy kalitni qo‘lda kiriting.</p></div><a class="button" href="{% url 'profile' %}">Profilga qaytish</a></div>
+<div class="grid grid-2">
+  <section class="card card-padded"><span class="kpi-icon">{% icon 'shield' %}</span><h3 style="margin:15px 0 7px">1. Maxfiy kalit</h3><p class="muted small">Bu kalitni hech kimga bermang. Google Authenticator yoki shunga o‘xshash ilova bilan foydalaning.</p><code style="display:block;padding:13px;background:var(--surface-2);border-radius:8px;word-break:break-all;color:var(--primary)">{{ secret }}</code></section>
+  <section class="card card-padded"><h3 style="margin-top:0">2. Kodni tekshiring</h3><p class="muted small">Ilovadagi hozirgi 6 xonali kodni kiriting.</p><form method="post">{% csrf_token %}<input type="hidden" name="action" value="enable">{% include 'core/form_fields.html' with form=form %}<button class="button button-primary button-block" type="submit">2FA ni yoqish</button></form>{% if user.two_factor_enabled %}<form method="post" style="margin-top:15px">{% csrf_token %}<input type="hidden" name="action" value="disable"><div class="field"><label>Parol bilan tasdiqlash</label><input type="password" name="current_password" required></div><button class="button button-danger button-block" type="submit">2FA ni o‘chirish</button></form>{% endif %}</section>
+</div>
+{% endblock %}

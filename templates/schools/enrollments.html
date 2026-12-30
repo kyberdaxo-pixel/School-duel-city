@@ -1,0 +1,9 @@
+{% extends 'base.html' %}{% load ui %}
+{% block title %}Sinf enrollmentlari · {{ school.name }}{% endblock %}
+{% block page_title %}Sinf enrollmentlari{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h2>{{ school.name }} · O‘quvchilar</h2><p>Student, class va academic year bog‘lanmalari.</p></div><div class="heading-actions"><a class="button" href="{% url 'school_detail' school.id %}">Maktabga qaytish</a><a class="button button-primary" href="{% url 'enrollment_create' %}?school={{ school.id }}">{% icon 'plus' %} Enrollment qo‘shish</a></div></div>
+<section class="card"><div class="table-wrap"><table class="data-table"><thead><tr><th>O‘quvchi</th><th>Sinf</th><th>O‘quv yili</th><th>Holat</th><th>Amallar</th></tr></thead><tbody>
+{% for enrollment in enrollments %}<tr><td><strong>{{ enrollment.student.display_name }}</strong><span class="cell-subtitle">@{{ enrollment.student.username }}</span></td><td>{{ enrollment.class_group.name }}</td><td>{{ enrollment.academic_year.name }}</td><td>{% if enrollment.is_active %}<span class="badge badge-success">Faol</span>{% else %}<span class="badge">Arxiv</span>{% endif %}</td><td><form method="post" action="{% url 'enrollment_toggle' enrollment.id %}">{% csrf_token %}<button class="button button-small" type="submit">{% if enrollment.is_active %}Arxivlash{% else %}Faollashtirish{% endif %}</button></form></td></tr>{% empty %}<tr><td colspan="5"><div class="empty-state">Hali enrollment yaratilmagan.</div></td></tr>{% endfor %}
+</tbody></table></div></section>
+{% endblock %}

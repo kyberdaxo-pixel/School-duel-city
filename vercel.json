@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "installCommand": "pip install --break-system-packages -r requirements.txt",
+  "buildCommand": "python manage.py collectstatic --noinput && mkdir -p public && cp -r staticfiles/. public/",
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/api/index.py"
+    }
+  ],
+  "functions": {
+    "api/index.py": {
+      "maxDuration": 60
+    }
+  },
+  "crons": [
+    {
+      "path": "/api/telegram/hourly/",
+      "schedule": "0 0 * * *"
+    }
+  ],
+  "outputDirectory": "public"
+}

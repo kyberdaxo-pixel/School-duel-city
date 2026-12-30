@@ -1,0 +1,58 @@
+{% extends 'base.html' %}{% load ui %}
+{% block title %}Obuna va to‘lov{% endblock %}
+{% block page_title %}Obuna{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><h2>Obuna va to‘lovlar</h2><p>Tarif pog‘onalari, limitlar va karta/hisob-faktura tasdiqlari.</p></div>
+  {% if user.is_superuser or user.role == 'finance_admin' or user.role == 'school_admin' %}
+  <div class="heading-actions">
+    <a class="button" href="{% url 'payment_create' %}">{% icon 'upload' %} Chek yuklash</a>
+    <a class="button button-primary" href="{% url 'subscription_create' %}">{% icon 'plus' %} Obuna yaratish</a>
+  </div>
+  {% endif %}
+</div>
+{% if current %}
+<div class="grid grid-sidebar">
+  <section class="card price-card">
+    <div class="button-row" style="justify-content:space-between"><span class="badge badge-{{ current.status }}">{{ current.get_status_display }}</span><span class="muted small">{{ current.plan|upper }}</span></div>
+    <div class="price">{{ current.amount }} <small>so‘m / oy</small></div>
+    <p class="muted small" style="margin:0">{{ current.school.name }} · {{ current.student_count }} o‘quvchi</p>
+    <ul class="price-features">
+      <li>{% icon 'check' %} Pilot Free / Baza / Premium / Unlimited</li>
+      <li>{% icon 'check' %} 300–600: 1×B · 600–900: 1.5×B · 900+: 2.25×B</li>
+      <li>{% icon 'check' %} Eski PDF/Excel arxivlari saqlanadi</li>
+    </ul>
+    <div class="info-list">
+      <div class="info-row"><span>Boshlangan</span><strong>{{ current.starts_at|date:'d M Y' }}</strong></div>
+      <div class="info-row"><span>Tugaydi</span><strong>{{ current.ends_at|date:'d M Y' }}</strong></div>
+      <div class="info-row"><span>Koeffitsient</span><strong>{{ current.calculated_multiplier }} × B</strong></div>
+    </div>
+  </section>
+  <aside class="card card-padded">
+    <h3 style="margin-top:0">To‘lov holati</h3>
+    <p class="muted small">Paid obuna muddati tugagach grace period boshlanadi; grace period tugagach expired holatiga o‘tadi.</p>
+    <div class="info-list">
+      <div class="info-row"><span>Pending verification</span><strong>Tasdiqlanmoqda</strong></div>
+      <div class="info-row"><span>Paid</span><strong class="text-green">To‘langan</strong></div>
+      <div class="info-row"><span>Overdue</span><strong class="text-primary">Muddat o‘tgan</strong></div>
+      <div class="info-row"><span>Grace period</span><strong class="text-amber">Kechikish muhleti</strong></div>
+      <div class="info-row"><span>Expired</span><strong class="text-primary">Tugagan</strong></div>
+    </div>
+  </aside>
+</div>
+{% else %}
+<section class="card empty-state"><span class="empty-icon">{% icon 'card' %}</span><h3>Obuna hali yaratilmagan</h3><p>Pilot Free yoki pullik tarifni tanlang.</p></section>
+{% endif %}
+<section class="card" style="margin-top:18px">
+  <div class="card-header"><h3>To‘lov tarixi</h3><span class="muted small">Chek va qo‘lda tasdiqlash</span></div>
+  <div class="table-wrap"><table class="data-table">
+    <thead><tr><th>Maktab</th><th>Summa</th><th>Usul</th><th>Holat</th><th>Chek</th><th>Amallar</th></tr></thead>
+    <tbody>{% for payment in payments %}<tr>
+      <td><strong>{{ payment.subscription.school.name }}</strong></td><td>{{ payment.amount }} so‘m</td><td>{{ payment.method }}</td>
+      <td><span class="badge badge-{{ payment.status }}">{{ payment.get_status_display }}</span></td>
+      <td>{% if payment.receipt_image %}<a class="card-link" href="{{ payment.receipt_image.url }}" target="_blank">Ko‘rish</a>{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td>{% if user.is_superuser or user.role == 'finance_admin' %}{% if payment.status == 'pending_verification' %}<form method="post" action="{% url 'payment_verify' payment.id %}" class="button-row">{% csrf_token %}<button class="button button-small" name="decision" value="paid" type="submit">Tasgartirish</button><button class="button button-small button-danger" name="decision" value="rejected" type="submit">Rad etish</button></form>{% else %}<span class="muted">Ko‘rib chiqilgan</span>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+    </tr>{% empty %}<tr><td colspan="6" class="muted">To‘lov tarixi bo‘sh.</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endblock %}

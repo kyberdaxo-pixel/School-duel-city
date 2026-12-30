@@ -1,0 +1,47 @@
+{% extends 'base.html' %}{% load ui %}
+{% block title %}Sinfim{% endblock %}
+{% block page_title %}Sinfim{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><h2>Sinfim</h2><p>{% if teacher_subjects %}Ustoz fanlaringiz: <strong>{{ teacher_subjects }}</strong> · {% endif %}Faqat siz biriktirilgan sinf o‘quvchilari chiqadi — boshqa maktablar aralashmaydi.</p></div>
+  <div class="heading-actions">
+    {% if selected_class %}<a class="button" href="{% url 'class_report_xlsx' %}?class={{ selected_class.id }}">{% icon 'download' %} Sinf hisoboti (Excel, diagramma)</a><a class="button" href="{% url 'class_report_pdf' %}?class={{ selected_class.id }}">{% icon 'download' %} PDF</a>{% endif %}
+  </div>
+</div>
+{% if classes|length > 1 %}
+<section class="card card-padded" style="margin-bottom:18px">
+  <form method="get" class="button-row"><strong>Sinfni tanlang:</strong><select name="class" class="input" style="width:240px">{% for c in classes %}<option value="{{ c.id }}" {% if selected_class.id == c.id %}selected{% endif %}>{{ c.name }} ({{ c.academic_year.name }})</option>{% endfor %}</select><button class="button" type="submit">Ochish</button></form>
+</section>
+{% elif classes %}<p class="muted small" style="margin-bottom:14px">Sinf: <strong>{{ selected_class.name }}</strong> · {{ selected_class.academic_year.name }}</p>{% endif %}
+{% if not classes %}
+<section class="card empty-state"><span class="empty-icon">{% icon 'users' %}</span><h3>Sizga hali sinf biriktirilmagan</h3><p>Admin yoki direktor sizga sinf biriktirsa, o‘quvchilar shu yerda chiqadi. Fan biriktiruvlaringiz profil sahifangizda ko‘rinadi.</p></section>
+{% else %}
+<div class="grid grid-main">
+  <section class="card">
+    <div class="card-header"><div><h3>{{ selected_class.name }} o‘quvchilari</h3><p>{{ students|length }} o‘quvchi · o‘quvchini bosib natijalarini (xatolarigacha) ko‘ring</p></div></div>
+    <div class="table-wrap"><table class="data-table"><thead><tr><th>O‘quvchi</th><th>Login</th><th>Holat</th><th></th></tr></thead><tbody>
+    {% for e in students %}<tr><td><a href="{% url 'my_class_student' e.student.id %}"><strong>{{ e.student.display_name }}</strong></a></td><td>@{{ e.student.username }}</td><td>{% if e.student.is_active %}<span class="badge badge-success">Faol</span>{% else %}<span class="badge badge-danger">Bloklangan</span>{% endif %}</td><td><a class="button button-small" href="{% url 'my_class_student' e.student.id %}">Natijalar</a></td></tr>
+    {% empty %}<tr><td colspan="4"><div class="empty-state">Bu sinfda o‘quvchilar yo‘q — o‘ng tomondan qo‘shing yoki Exceldan import qiling.</div></td></tr>{% endfor %}
+    </tbody></table></div>
+  </section>
+  <div class="stack">
+    <section class="card">
+      <div class="card-header"><div><h3>Qo‘lda qo‘shish</h3><p>Yangi o‘quvchi shu sinfga biriktiriladi, login/parol avtomatik yaratiladi</p></div></div>
+      <div class="card-body"><form method="post" action="{% url 'my_class_add_student' %}">{% csrf_token %}<input type="hidden" name="class_group" value="{{ selected_class.id }}"><div class="form-grid">{% include 'core/form_fields.html' with form=add_form %}</div><div class="form-actions"><button class="button button-primary" type="submit">{% icon 'plus' %} O‘quvchi qo‘shish</button></div></form></div>
+    </section>
+    <section class="card">
+      <div class="card-header"><div><h3>Excel / CSV import</h3><p>Tayyor login/parol bilan ham yuklash mumkin</p></div><a class="button button-small" href="{% url 'my_class_import_template' %}">{% icon 'download' %} Shablon</a></div>
+      <div class="card-body"><form method="post" enctype="multipart/form-data" action="{% url 'my_class_import' %}">{% csrf_token %}<input type="hidden" name="class_group" value="{{ selected_class.id }}"><div class="field"><label for="import-file">Fayl</label><input type="file" name="file" id="import-file" accept=".xlsx,.csv" required></div><div class="form-actions"><button class="button button-primary" type="submit">{% icon 'upload' %} Import qilish</button></div></form></div>
+    </section>
+  </div>
+</div>
+{% endif %}
+{% if weak_topics %}
+<section class="card" style="margin-top:18px">
+  <div class="card-header"><h3>🎯 Zaif mavzular — keyingi darsda takrorlash uchun</h3></div>
+  <div class="table-wrap"><table class="data-table"><thead><tr><th>Savol</th><th>Fan</th><th>To‘g‘ri (%)</th></tr></thead><tbody>
+  {% for t in weak_topics %}<tr><td>{{ t.question }}</td><td>{{ t.subject }}</td><td><span class="badge badge-danger">{{ t.percent }}%</span> <span class="muted small">({{ t.correct }}/{{ t.total }})</span></td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,31 @@
+{% extends 'base.html' %}{% load ui %}
+{% block title %}Uzrli sabab{% endblock %}
+{% block page_title %}Qatnashuv nazorati{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h2>Uzrli sabab so‘rovi</h2><p>{{ exam.title }} · {{ exam.class_group }}</p></div><a class="button" href="{% url 'exam_detail' exam.id %}">Imtihonga qaytish</a></div>
+<div class="grid grid-main">
+  <section class="card">
+    <div class="card-header"><h3>So‘rovlar</h3><span class="badge">{{ excuses|length }}</span></div>
+    <div class="table-wrap"><table class="data-table">
+      <thead><tr><th>O‘quvchi</th><th>Sabab</th><th>Hujjat</th><th>Holat</th>{% if is_staff %}<th>Amallar</th>{% endif %}</tr></thead>
+      <tbody>{% for excuse in excuses %}<tr>
+        <td><strong>{{ excuse.student.display_name }}</strong></td><td>{{ excuse.reason }}</td>
+        <td>{% if excuse.document %}<a class="card-link" href="{{ excuse.document.url }}" target="_blank">Yuklangan</a>{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td><span class="badge badge-{{ excuse.status }}">{{ excuse.get_status_display }}</span></td>
+        {% if is_staff and excuse.status == 'pending' %}<td><form method="post" class="button-row">{% csrf_token %}<input type="hidden" name="action" value="review"><input type="hidden" name="excuse" value="{{ excuse.id }}"><button class="button button-small" name="decision" value="approved" type="submit">Qabul qilish</button><button class="button button-small button-danger" name="decision" value="rejected" type="submit">Rad etish</button></form></td>{% endif %}
+      </tr>{% empty %}<tr><td colspan="{% if is_staff %}5{% else %}4{% endif %}"><div class="empty-state">So‘rov hali yuborilmagan.</div></td></tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+  <aside>
+    {% if not is_staff %}
+      {% if existing_excuse and existing_excuse.status != 'pending' %}
+      <section class="card card-padded"><h3 style="margin-top:0">So‘rovingiz ko‘rib chiqildi</h3><p class="muted small">Holat: {{ existing_excuse.get_status_display }}. Approved/rejected so‘rovni student qayta o‘zgartira olmaydi.</p><a class="button" href="{% url 'exam_detail' exam.id %}">Natijaga qaytish</a></section>
+      {% else %}
+      <section class="card card-padded"><h3 style="margin-top:0">Yangi so‘rov</h3><p class="muted small">Uzrli sababingizni va tasdiqlovchi hujjatni yuklang.</p><form method="post" enctype="multipart/form-data">{% csrf_token %}<input type="hidden" name="action" value="submit">{% include 'core/form_fields.html' with form=form %}<button class="button button-primary button-block" type="submit">Admin tasdiqiga yuborish</button></form></section>
+      {% endif %}
+    {% else %}
+      <section class="card card-padded"><h3 style="margin-top:0">95% qoida</h3><p class="muted small">Agar sabab tasdiqlangan bo‘lsa va o‘quvchi imtihon topshirmagan bo‘lsa, u denominator’dan chiqariladi. Eski natijalar o‘chirilmaydi.</p></section>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

@@ -1,0 +1,54 @@
+{% extends 'base.html' %}
+{% load ui %}
+{% block title %}{{ session.get_purpose_display }} · {{ session.subject.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <span class="eyebrow">{{ session.get_purpose_display|upper }} · {{ session.subject.name|upper }}</span>
+    <h1>{% if session.purpose == 'duel' %}⚔️ Duel savollari{% else %}📝 Ustoz testi{% endif %}</h1>
+    <p class="muted">{% if session.status == 'finished' %}Natija: <strong>{{ session.correct_count }}/{{ session.total }}</strong> to‘g‘ri · +{{ session.points_awarded }} ball qo‘shildi ⭐{% else %}Har to‘g‘ri javob: {% if session.purpose == 'duel' %}+10{% else %}+5{% endif %} ball{% endif %}</p>
+  </div>
+</div>
+
+{% if duel_status %}<div class="message message-info" style="margin-bottom:16px"><span>{{ duel_status }}</span></div>{% endif %}
+
+{% if session.status == 'finished' %}
+<section class="card" style="text-align:center;padding:36px 20px">
+  <div style="font-size:54px">{% if session.correct_count == session.total %}🏆{% elif session.correct_count >= session.total|add:"-2" %}🎉{% else %}📝{% endif %}</div>
+  <h2>{{ session.correct_count }} / {{ session.total }} to‘g‘ri javob</h2>
+  <p class="muted">Platforma ballingizga +{{ session.points_awarded }} ball qo‘shildi.</p>
+  <div class="button-row" style="justify-content:center;margin-top:14px">
+    <a class="button button-primary" href="{% url 'top_users' %}">🏆 Reytingni ko‘rish</a>
+    {% if session.purpose == 'duel' %}<a class="button" href="{% url 'duel_challenge' %}">⚔️ Duel sahifasi</a>{% else %}<a class="button" href="{% url 'teacher_test' %}">🔁 Yana test ishlash</a>{% endif %}
+  </div>
+</section>
+{% else %}
+<form method="post">
+  {% csrf_token %}
+  {% for q in questions %}
+  <section class="card" style="margin-bottom:14px">
+    <div class="card-body">
+      <div class="question-card-top"><span class="question-number">Savol {{ forloop.counter }} · {{ q.get_kind_display }}</span><span class="badge">{{ q.points }} ball</span></div>
+      <div class="question-text">{{ q.text }}</div>
+      {% if q.kind == 'numeric' %}
+        <div class="field" style="margin-top:10px"><input name="question_{{ q.pk }}_numeric" class="input" placeholder="Javobingiz (son/formula)" autocomplete="off"></div>
+      {% elif q.kind == 'essay' %}
+        <div class="field" style="margin-top:10px"><textarea name="question_{{ q.pk }}_essay" class="input" rows="3" placeholder="Javobingiz..."></textarea></div>
+      {% else %}
+        <div class="question-options" style="margin-top:10px">
+        {% for opt in q.options.all %}
+          <label class="question-option" style="cursor:pointer">
+            <input type="{% if q.kind == 'multiple' %}checkbox{% else %}radio{% endif %}" name="question_{{ q.pk }}" value="{{ opt.id }}"> {{ opt.text }}
+          </label>
+        {% endfor %}
+        </div>
+      {% endif %}
+    </div>
+  </section>
+  {% empty %}
+  <section class="card"><div class="empty-state"><h3>Savollar topilmadi</h3><p>Bu fan bo‘yicha bankda savol yo‘q.</p></div></section>
+  {% endfor %}
+  {% if questions %}<button class="button button-primary button-block" type="submit">✅ Javoblarni yuborish</button>{% endif %}
+</form>
+{% endif %}
+{% endblock %}

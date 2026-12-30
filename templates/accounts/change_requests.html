@@ -1,0 +1,19 @@
+{% extends 'base.html' %}{% load ui %}
+{% block title %}O‘zgarish so‘rovlari{% endblock %}
+{% block page_title %}Sinf / fan o‘zgarishlari{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h2>Sinf va fan o‘zgarish so‘rovlari</h2><p>Foydalanuvchi profilidan yuborilgan so‘rovlar. Admin yoki direktorlardan <strong>birortasi</strong> tasdiqlasa — o‘zgarish darhol qo‘llanadi.</p></div></div>
+<section class="card">
+  <div class="card-header"><form method="get" class="button-row"><select name="status" class="input" style="width:220px"><option value="">Barcha holatlar</option>{% for value, label in statuses %}<option value="{{ value }}" {% if selected_status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select><button class="button" type="submit">Filtr</button></form><span class="muted small">{{ change_requests|length }} so‘rov</span></div>
+  <div class="table-wrap"><table class="data-table"><thead><tr><th>Foydalanuvchi</th><th>Maktab</th><th>So‘ralayotgan o‘zgarish</th><th>Xolat</th><th>Sana</th><th>Qaror</th></tr></thead><tbody>
+  {% for req in change_requests %}<tr>
+    <td><strong>{{ req.user.display_name }}</strong><span class="cell-subtitle">@{{ req.user.username }} · {{ req.user.get_role_display }}</span></td>
+    <td>{{ req.school.name }}</td>
+    <td>{% if req.change_class %}Sinf: <strong>{{ req.requested_class.name|default:'—' }}</strong>{% endif %}{% if req.change_subjects %}<br>Fanlar: <strong>{% for s in req.requested_subjects.all %}{{ s.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</strong>{% endif %}{% if req.reason %}<span class="cell-subtitle">“{{ req.reason|truncatechars:70 }}”</span>{% endif %}</td>
+    <td><span class="badge {% if req.status == 'approved' %}badge-success{% elif req.status == 'rejected' %}badge-danger{% endif %}">{{ req.get_status_display }}</span>{% if req.reviewed_by %}<span class="cell-subtitle">{{ req.reviewed_by.display_name }} · {{ req.reviewed_at|date:'d M, H:i' }}</span>{% endif %}</td>
+    <td>{{ req.created_at|date:'d M Y, H:i' }}</td>
+    <td>{% if req.is_pending %}<div class="button-row"><form method="post" action="{% url 'change_request_review' req.id %}">{% csrf_token %}<button class="button button-small button-primary" name="decision" value="approve" type="submit">Tasdiqlash</button></form><form method="post" action="{% url 'change_request_review' req.id %}" data-confirm="So‘rov rad etilsinmi?">{% csrf_token %}<button class="button button-small button-danger" name="decision" value="reject" type="submit">Rad etish</button></form></div>{% else %}<span class="muted small">Yakunlandi</span>{% endif %}</td>
+  </tr>{% empty %}<tr><td colspan="6"><div class="empty-state"><h3>So‘rovlar yo‘q</h3><p>Ustoz yoki o‘quvchi profilingizdan sinf/fan so‘rovi yuborganda shu yerda chiqadi.</p></div></td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+{% endblock %}

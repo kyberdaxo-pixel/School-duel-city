@@ -1,0 +1,15 @@
+{% extends 'base.html' %}{% load ui %}
+{% block title %}{{ school.name }} · Duel City{% endblock %}
+{% block page_title %}Duel City maktabi{% endblock %}
+{% block content %}
+<section class="card detail-hero">
+  <div>
+    <div class="button-row" style="margin-bottom:12px"><span class="badge badge-success">Duel City a’zosi</span><span class="badge">{{ school.get_tariff_display }}</span></div>
+    <h2>{{ school.display_name }}</h2>
+    <p>{{ school.address|default:'Manzil kiritilmagan' }} · {{ school.code }}</p>
+    <div class="detail-meta"><span>{% icon 'trophy' %} {{ school.rating }} ELO</span>{% if school.phone %}<span>{% icon 'user' %} {{ school.phone }}</span>{% endif %}</div>
+  </div>
+  <span class="kpi-icon" style="width:55px;height:55px">{% icon 'school' %}</span>
+</section>
+<section class="card card-padded"><h3 style="margin-top:0">Maktab profili</h3><p class="muted">Bu sahifa Duel City xaritasi uchun ochiq, akademik ma’lumotlar va natijalar maktab admini tomonidan himoyalangan.</p><a class="button" href="{% url 'duel_city' %}">Xaritaga qaytish</a></div>
+{% endblock %}

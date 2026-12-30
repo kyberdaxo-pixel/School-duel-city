@@ -1,0 +1,3 @@
+-r requirements.txt
+# Optional embedded PostgreSQL for a self-contained local preview.
+pgserver>=0.1,<0.2

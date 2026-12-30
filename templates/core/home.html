@@ -1,0 +1,68 @@
+{% extends 'base.html' %}
+{% load ui %}
+{% block title %}Maktablar va bellashuvlar platformasi{% endblock %}
+{% block public_content %}
+<main class="home-main">
+  <section class="home-hero">
+    <div class="home-hero-copy">
+      <span class="hero-kicker"><i></i> TA’LIM · DUEL CITY PLATFORMASI</span>
+      <h1>Bilimli avlod.<br><span>Kuchli maktablar.</span></h1>
+      <p>Imtihonlar, natijalar dinamikasi va maktablararo bellashuvlarni bitta qulay makonda boshqaring. Har bir rolga — direktor, ustoz, o‘quvchi va admin uchun — o‘zining shaxsiy paneli, sinflar, hisobotlar va Telegram xabarlari bor. Ma’lumotlar maktablar bo‘yicha qat’iy himoyalangan.</p>
+      <div class="heading-actions">
+        <a class="button button-primary" href="{% url 'login' %}">Hisobga kirish {% icon 'arrow' %}</a>
+        <a class="button home-secondary" href="#platform">Platforma haqida</a>
+      </div>
+    </div>
+    <div class="home-hero-card">
+      <span class="eyebrow">DUEL CITY</span>
+      <strong>Bir platforma.<br>Butun shahar.</strong>
+      <p>Real vaqt natijasidan tortib, maktab reytingigacha — barchasi bir joyda.</p>
+      <div class="home-hero-rule"><span>95%</span><small>qatnashuv nazorati</small></div>
+    </div>
+  </section>
+
+  {% if is_demo %}
+  <div class="message home-demo-note">{% icon 'alert' %}<span>Demo ma’lumotlari ko‘rsatilmoqda. Bazada ma’lumot paydo bo‘lishi bilan real agregatlar avtomatik ko‘rinadi.</span></div>
+  {% endif %}
+
+  <section class="kpi-grid home-kpis" id="platform" aria-label="Platforma ko‘rsatkichlari">
+    <article class="card kpi-card"><div class="kpi-top"><span class="kpi-icon">{% icon 'school' %}</span><span class="kpi-trend">Duel City</span></div><div class="kpi-value tabular">{{ stats.schools }}</div><div class="kpi-label">Faol maktablar</div></article>
+    <article class="card kpi-card"><div class="kpi-top"><span class="kpi-icon blue">{% icon 'exam' %}</span><span class="kpi-trend">ochiq</span></div><div class="kpi-value tabular">{{ stats.exams }}</div><div class="kpi-label">Chop etilgan imtihonlar</div></article>
+    <article class="card kpi-card"><div class="kpi-top"><span class="kpi-icon green">{% icon 'trophy' %}</span><span class="kpi-trend">faol</span></div><div class="kpi-value tabular">{{ stats.duels }}</div><div class="kpi-label">Rejalashtirilgan bellashuvlar</div></article>
+    <article class="card kpi-card"><div class="kpi-top"><span class="kpi-icon amber">{% icon 'chart' %}</span><span class="kpi-trend">qoidasi</span></div><div class="kpi-value tabular">95<small>%</small></div><div class="kpi-label">Qatnashuv chegarasi</div></article>
+  </section>
+
+  <section class="grid grid-3 home-features" aria-label="Platforma imkoniyatlar">
+    <article class="card card-padded"><span class="kpi-icon">{% icon 'exam' %}</span><h3>Imtihonlar va timer</h3><p>Autosave, vaqtli topshirish va uzrli sabab so‘rovlari bilan qulay jarayon.</p></article>
+    <article class="card card-padded"><span class="kpi-icon green">{% icon 'trophy' %}</span><h3>Duel City ligasi</h3><p>Maktablar reytingi, ELO va PDF diplomlar bir sistemada.</p></article>
+    <article class="card card-padded"><span class="kpi-icon blue">{% icon 'shield' %}</span><h3>Xavfsiz kirish</h3><p>RBAC rollari, sessiya nazorati va maktab bo‘yicha izolyatsiya.</p></article>
+  </section>
+
+  <div class="grid grid-main home-grid">
+    <section class="card">
+      <div class="card-header"><div><h3>Duel City maktablari</h3><p>Eng yuqori reytingli faol maktablar</p></div><span class="badge">{{ stats.schools }} maktab</span></div>
+      <div class="card-body"><div class="info-list">
+        {% for school in schools %}<div class="info-row"><span><strong class="home-item-title">{{ school.name }}</strong><br><small class="muted">{{ school.code }}</small></span><strong class="text-primary tabular">{{ school.rating }} ELO</strong></div>{% empty %}<p class="muted small">Hali faol maktab ma’lumotlari yo‘q.</p>{% endfor %}
+      </div></div>
+    </section>
+    <section class="card">
+      <div class="card-header"><div><h3>Yaqin imtihonlar</h3><p>Chop etilgan ochiq jadval</p></div><span class="badge">{{ stats.exams }} imtihon</span></div>
+      <div class="card-body"><div class="home-list">
+        {% for exam in exams %}<div class="home-list-item"><div><strong>{{ exam.title }}</strong><small>{{ exam.school.name }} · {{ exam.class_group.name }} · {{ exam.subject.name }}</small></div><span class="badge">{{ exam.starts_at|date:'d M' }}</span></div>{% empty %}<p class="muted small">Hali chop etilgan imtihon yo‘q.</p>{% endfor %}
+      </div></div>
+    </section>
+  </div>
+
+  <section class="card home-duels">
+    <div class="card-header"><div><h3>Yaqin bellashuvlar</h3><p>Maktablar o‘rtasidagi yaqin Duel City bellashuvlari</p></div><span class="badge badge-success">Duel City</span></div>
+    <div class="card-body"><div class="home-list">
+      {% for duel in duels %}<div class="home-list-item"><div><strong>{{ duel.name|default:'Duel City bellashuvi' }}</strong><small>{{ duel.challenger_school.name }} ↔ {{ duel.opponent_school.name }}</small></div><span class="badge">{{ duel.starts_at|date:'d M, H:i' }}</span></div>{% empty %}<p class="muted small">Hali rejalashtirilgan bellashuv yo‘q.</p>{% endfor %}
+    </div></div>
+  </section>
+
+  <section class="home-cta card card-padded">
+    <div><span class="eyebrow">XOSH KELDINGIZ</span><h2>O‘z akkauntingiz bilan kiring</h2><p>Rolingiz avtomatik aniqlanadi va shaxsiy panel ochiladi.</p></div>
+    <a class="button button-primary" href="{% url 'login' %}">Login {% icon 'arrow' %}</a>
+  </section>
+</main>
+{% endblock %}

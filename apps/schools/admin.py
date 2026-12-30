@@ -1,3 +1,4 @@
 from django.contrib import admin
+from .models import School, AcademicYear, ClassGroup, Subject, Enrollment, TeacherAssignment, SchoolSettings, ParentLink
 
-# Register your models here.
+admin.site.register([School, AcademicYear, ClassGroup, Subject, Enrollment, TeacherAssignment, SchoolSettings, ParentLink])

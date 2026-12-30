@@ -2,4 +2,7 @@ from django.apps import AppConfig
 
 
 class DuelsConfig(AppConfig):
-    name = 'duels'
+    default_auto_field = 'django.db.models.BigAutoField'
+    name = 'apps.duels'
+    label = 'duels'
+    verbose_name = 'Duel City'

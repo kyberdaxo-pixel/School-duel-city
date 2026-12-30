@@ -1,0 +1,39 @@
+{% extends 'base.html' %}
+{% load ui %}
+{% block public_header %}{% endblock %}
+{% block title %}Kirish{% endblock %}
+{% block public_content %}
+<div class="auth-layout">
+  <section class="auth-hero">
+    <a class="auth-brand" href="{% url 'login' %}"><span class="brand-mark"><span></span><span></span><span></span></span><span><strong>School</strong><em>Duel City</em></span></a>
+    <div class="hero-copy">
+      <span class="hero-kicker"><i></i> TA’LIMDA YANGI BOSQICH</span>
+      <h2>Bilimli avlod.<br><span>Kuchli maktab.</span></h2>
+      <p>Imtihonlar, o‘sish dinamikasi va maktablararo bellashuvlarni bitta qulay makonda boshqaring.</p>
+      <div class="hero-stats"><div class="hero-stat"><strong>95%</strong><span>qatnashuv nazorati</span></div><div class="hero-stat"><strong>24/7</strong><span>natijalarga kirish</span></div><div class="hero-stat"><strong>1</strong><span>butun platforma</span></div></div>
+    </div>
+    <div class="city-illustration" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+  </section>
+  <section class="auth-panel">
+    <div class="auth-box">
+      <span class="eyebrow">XOSH KELDINGIZ</span>
+      <h2>Tizimga kiring</h2>
+      <p>Davom etish uchun akkaunt ma’lumotlaringizni kiriting.</p>
+      <form method="post" novalidate>
+        {% csrf_token %}
+        {% if form.non_field_errors %}<div class="message message-error">{% icon 'alert' %}<span>{{ form.non_field_errors.0 }}</span></div>{% endif %}
+        <div class="field"><label for="{{ form.username.id_for_label }}">Foydalanuvchi nomi</label>{{ form.username }} {% for error in form.username.errors %}<span class="field-error">{{ error }}</span>{% endfor %}</div>
+        <div class="field"><label for="{{ form.password.id_for_label }}">Parol</label>{{ form.password }} {% for error in form.password.errors %}<span class="field-error">{{ error }}</span>{% endfor %}</div>
+        <div class="auth-meta"><label class="checkbox-field"><input type="checkbox"> Mening akkauntim</label><a href="{% url 'password_reset' %}">Parolni tiklash</a></div>
+        <button class="button button-primary button-block" type="submit">Kirish {% icon 'arrow' %}</button>
+      </form>
+      <div class="auth-note" style="margin-top:22px">{% icon 'shield' %}<span>Ochiq ro‘yxatdan o‘tish yopiq. Akkaunt maktab direktori yoki admin tomonidan yaratiladi.</span></div>
+      <p class="auth-footer-note">
+        <a href="#" data-open-terms="terms" class="footer-text-link">📜 Platforma shartlari</a> ·
+        <a href="#" data-open-terms="privacy" class="footer-text-link">🔒 Maxfiylik siyosati</a>
+      </p>
+      <p class="auth-footer-note">Xavfsiz sessiya · PostgreSQL · Maktablar bo‘yicha izolyatsiya</p>
+    </div>
+  </section>
+</div>
+{% endblock %}

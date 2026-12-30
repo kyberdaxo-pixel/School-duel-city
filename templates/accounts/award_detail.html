@@ -1,0 +1,29 @@
+{% extends 'base.html' %}
+{% load ui %}
+{% block title %}{{ award.emoji }} {{ award.name }}{% endblock %}
+{% block content %}
+<section class="card profile-hero" style="text-align:center">
+  <span style="font-size:72px">{{ award.emoji }}</span>
+  <div>
+    <h2 style="margin:4px 0">{{ award.name }}</h2>
+    <p class="muted">{{ award.description }}</p>
+    {% if award.points %}<span class="badge badge-primary">⭐ Berilganda +{{ award.points }} ball</span>{% endif %}
+    <span class="badge">{{ award.recipients.count }} kishiga berilgan</span>
+  </div>
+</section>
+
+<section class="card" style="margin-top:18px">
+  <div class="card-header"><h3>🏅 Bu belgini olganlar</h3></div>
+  <div class="table-wrap"><table class="data-table"><thead><tr><th>Foydalanuvchi</th><th>Rol / Maktab</th><th>Ball</th><th>Olgan sana</th><th>Izoh</th></tr></thead><tbody>
+  {% for ua in award.recipients.all %}
+  <tr><td><a class="cell-title" href="{% url 'public_profile' ua.user.id %}"><span class="avatar avatar-small">{{ ua.user.display_name|initials }}</span> {{ ua.user.display_name }}</a></td>
+  <td>{{ ua.user.get_role_display }}<span class="cell-subtitle">{{ ua.user.school.name|default:'—' }}</span></td>
+  <td class="tabular">{{ ua.user.points }}</td>
+  <td class="tabular">{{ ua.created_at|date:'d.m.Y' }}</td>
+  <td>{{ ua.note|default:'—' }}</td></tr>
+  {% empty %}
+  <tr><td colspan="5"><div class="empty-state"><h3>Hali hech kimga berilmagan</h3><p>Superadmin “Mukofotlar” bo‘limidan birinchi egasini tanlaydi.</p></div></td></tr>
+  {% endfor %}
+  </tbody></table></div>
+</section>
+{% endblock %}

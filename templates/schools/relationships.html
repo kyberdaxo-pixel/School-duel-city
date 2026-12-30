@@ -1,0 +1,14 @@
+{% extends 'base.html' %}{% load ui %}
+{% block title %}Ustozlar va ota-onalar · {{ school.name }}{% endblock %}
+{% block page_title %}Akademik bog‘lanmalar{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h2>{{ school.name }} · Ustozlar va ota-onalar</h2><p>RBAC rollari va akademik bog‘lanmalar.</p></div><a class="button" href="{% url 'school_detail' school.id %}">Maktabga qaytish</a></div>
+<div class="grid grid-2">
+  <section class="card"><div class="card-header"><h3>Ustoz biriktirish</h3></div><div class="card-body"><form method="post">{% csrf_token %}<input type="hidden" name="action" value="teacher">{% include 'core/form_fields.html' with form=teacher_form %}<div class="form-actions"><button class="button button-primary" type="submit">Saqlash</button></div></form></div></section>
+  <section class="card"><div class="card-header"><h3>Ota-ona bog‘lash</h3></div><div class="card-body"><form method="post">{% csrf_token %}<input type="hidden" name="action" value="parent">{% include 'core/form_fields.html' with form=parent_form %}<div class="form-actions"><button class="button button-primary" type="submit">Bog‘lash</button></div></form></div></section>
+</div>
+<div class="grid grid-2" style="margin-top:18px">
+  <section class="card"><div class="card-header"><h3>Ustoz biriktiruvlari</h3><span class="badge">{{ assignments|length }}</span></div><div class="table-wrap"><table class="data-table"><thead><tr><th>Ustoz</th><th>Sinf</th><th>Fan</th></tr></thead><tbody>{% for assignment in assignments %}<tr><td>{{ assignment.teacher.display_name }}</td><td>{{ assignment.class_group.name }}</td><td>{{ assignment.subject.name }}</td></tr>{% empty %}<tr><td colspan="3" class="muted">Biriktiruv yo‘q.</td></tr>{% endfor %}</tbody></table></div></section>
+  <section class="card"><div class="card-header"><h3>Ota-ona bog‘lanmalari</h3><span class="badge">{{ links|length }}</span></div><div class="table-wrap"><table class="data-table"><thead><tr><th>Ota-ona</th><th>Farzand</th></tr></thead><tbody>{% for link in links %}<tr><td>{{ link.parent.display_name }}</td><td>{{ link.student.display_name }}</td></tr>{% empty %}<tr><td colspan="2" class="muted">Bog‘lanish yo‘q.</td></tr>{% endfor %}</tbody></table></div></section>
+</div>
+{% endblock %}
