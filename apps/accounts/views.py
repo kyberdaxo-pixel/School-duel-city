@@ -22,6 +22,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from apps.core.decorators import role_required
+from apps.billing.features import feature_required, school_has_feature
 from apps.core.services import client_ip, record_audit
 from .forms import (
     ProfileForm, ProfileChangeRequestForm, PlatformPasswordChangeForm, UserCreateForm,
@@ -154,6 +155,7 @@ def profile_view(request):
 
 
 @login_required
+@feature_required('sessions_admin')
 def sessions_view(request):
     current = request.user.login_sessions.filter(session_key=request.session.session_key, revoked_at__isnull=True).first()
     if current:
@@ -287,6 +289,7 @@ def user_detail_view(request, user_id):
 
 
 @role_required('superadmin', 'school_admin')
+@feature_required('change_requests')
 def change_requests_view(request):
     """Admin and directors review class/subject change requests.
 
@@ -307,6 +310,7 @@ def change_requests_view(request):
 
 @role_required('superadmin', 'school_admin')
 @require_POST
+@feature_required('change_requests')
 def change_request_review(request, request_id):
     change_request = get_object_or_404(ProfileChangeRequest, pk=request_id)
     if not change_request.can_be_reviewed_by(request.user):
@@ -371,6 +375,7 @@ def user_reset_password(request, user_id):
 
 
 @role_required('superadmin', 'school_admin')
+@feature_required('excel_import')
 def import_users_view(request):
     """Excel/CSV import with ready logins/passwords (per-row safe)."""
     from django.http import HttpResponse
@@ -403,6 +408,7 @@ def import_users_view(request):
 
 
 @role_required('superadmin', 'school_admin', 'teacher')
+@feature_required('excel_import')
 def import_template_view(request):
     """Downloadable ready-made Excel template for user import."""
     from django.http import HttpResponse
@@ -433,6 +439,7 @@ def _valid_setup_code(user, code):
 
 
 @login_required
+@feature_required('two_factor')
 def two_factor_setup(request):
     user = request.user
     form = TwoFactorForm(request.POST or None)
@@ -510,6 +517,7 @@ def password_reset_confirm(request, token):
 
 
 @role_required('superadmin', 'school_admin')
+@feature_required('invitations')
 def invitation_create_view(request):
     form = InvitationCreateForm(request.POST or None, actor=request.user)
     if request.method == 'POST' and form.is_valid():
@@ -584,11 +592,13 @@ def _ranked_users(role=None, query=''):
     settings = RatingEmojiSettings.get_solo()
     for index, user in enumerate(users, start=1):
         user.rank = index
-        user.rank_emoji = settings.emoji_for_rank(index)
+        user.show_awards = bool(user.is_superuser or school_has_feature(user.school, 'awards_layer'))
+        user.rank_emoji = settings.emoji_for_rank(index) if user.show_awards else ''
     return users
 
 
 @login_required
+@feature_required('top_users')
 def top_users_view(request):
     role = request.GET.get('role', '')
     if role not in ('student', 'teacher'):
@@ -602,6 +612,7 @@ def top_users_view(request):
 
 
 @login_required
+@feature_required('top_users')
 def public_profile_view(request, user_id):
     from apps.accounts.models import RatingEmojiSettings
     from apps.accounts.services import strongest_subject, user_rank
@@ -618,9 +629,11 @@ def public_profile_view(request, user_id):
     duel_total = DuelMatch.objects.filter(
         status=DuelMatch.Status.FINISHED,
         sessions__user=profile_user).distinct().count()
+    show_awards = bool(profile_user.is_superuser or school_has_feature(profile_user.school, 'awards_layer'))
     return render(request, 'accounts/public_profile.html', {
         'profile_user': profile_user,
-        'rank': rank, 'rank_emoji': settings.emoji_for_rank(rank) if rank else '',
+        'show_awards': show_awards,
+        'rank': rank, 'rank_emoji': settings.emoji_for_rank(rank) if (rank and show_awards) else '',
         'strongest': strongest_subject(profile_user),
         'recent_attempts': recent_attempts,
         'duel_wins': duel_wins, 'duel_total': duel_total,
@@ -628,6 +641,7 @@ def public_profile_view(request, user_id):
     })
 
 
+@feature_required('top_users')
 def award_detail_view(request, award_id):
     from apps.accounts.models import Award
     award = get_object_or_404(Award.objects.prefetch_related('recipients__user'), pk=award_id)

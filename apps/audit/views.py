@@ -4,12 +4,16 @@ from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
 
 from apps.core.decorators import role_required
+from apps.billing.features import locked_message, user_has_feature
 from .models import AuditLog
 from .services import verify_chain
 
 
 @role_required('superadmin', 'school_admin', 'moderator', 'support_agent', 'finance_admin')
 def audit_view(request):
+    if request.user.role == 'school_admin' and not user_has_feature(request.user, 'audit_school'):
+        messages.error(request, locked_message(request.user, 'audit_school'))
+        return redirect('dashboard')
     logs = AuditLog.objects.select_related('actor', 'school').all()
     if not request.user.is_superuser:
         if request.user.school_id:

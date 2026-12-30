@@ -44,6 +44,8 @@ class PointsTests(TestCase):
         self.assertEqual(response.context['users'][0].username, 'vali')
 
     def test_rating_emoji_editable_by_admin(self):
+        from apps.billing.features import grant_tariff
+        grant_tariff(self.school, 'unlimited')
         st = RatingEmojiSettings.get_solo()
         st.first = '🔥'
         st.save()

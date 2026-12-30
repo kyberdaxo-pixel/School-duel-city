@@ -1,8 +1,10 @@
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
-from django.shortcuts import get_object_or_404, render
+from django.contrib import messages
+from django.shortcuts import get_object_or_404, redirect, render
 
 from apps.core.decorators import role_required
+from apps.billing.features import feature_required, locked_message, user_has_feature
 from apps.core.services import attendance_for_exam
 from apps.exams.models import Exam
 from apps.schools.services import school_stats, attendance_summary, exam_trend
@@ -18,6 +20,9 @@ def _exam(request, exam_id):
 
 @role_required('superadmin', 'school_admin', 'teacher')
 def reports_view(request):
+    if request.user.role == 'teacher' and not user_has_feature(request.user, 'exports'):
+        messages.error(request, locked_message(request.user, 'exports'))
+        return redirect('dashboard')
     school = request.user.school
     exams = Exam.objects.select_related('school', 'class_group', 'subject')
     if not request.user.is_superuser:
@@ -35,6 +40,7 @@ def reports_view(request):
 
 
 @role_required('superadmin', 'school_admin', 'teacher')
+@feature_required('exports')
 def export_xlsx_view(request, exam_id):
     exam = _exam(request, exam_id)
     settings = getattr(exam.school, 'settings', None)
@@ -44,6 +50,7 @@ def export_xlsx_view(request, exam_id):
 
 
 @role_required('superadmin', 'school_admin', 'teacher')
+@feature_required('exports')
 def export_pdf_view(request, exam_id):
     exam = _exam(request, exam_id)
     settings = getattr(exam.school, 'settings', None)
@@ -67,6 +74,7 @@ def my_results_view(request):
 
 
 @login_required
+@feature_required('detailed_analysis')
 def my_attempt_detail_view(request, attempt_id):
     """Per-question breakdown of one attempt (where mistakes were made)."""
     from apps.exams.models import ExamAttempt

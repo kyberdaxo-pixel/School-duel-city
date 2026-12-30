@@ -11,8 +11,12 @@ from .models import Duel, DuelEntry
 class DuelFlowTests(TestCase):
     def setUp(self):
         self.first = School.objects.create(name='First school', code='DUEL-1', rating=1200)
+        from apps.billing.features import grant_tariff
+        grant_tariff(self.first, 'premium')
         self.second = School.objects.create(name='Second school', code='DUEL-2', rating=1200)
         self.third = School.objects.create(name='Third school', code='DUEL-3', rating=1200)
+        grant_tariff(self.second, 'premium')
+        grant_tariff(self.third, 'premium')
         self.admin = User.objects.create_user(
             username='duel_root', password='Test12345!', role='superadmin', is_superuser=True, is_staff=True,
         )

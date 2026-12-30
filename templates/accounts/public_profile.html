@@ -17,6 +17,7 @@
 </section>
 
 <div class="grid grid-main" style="margin-top:18px">
+  {% if show_awards %}
   <section class="card">
     <div class="card-header"><h3>🏅 Mukofotlar</h3></div>
     <div class="card-body">
@@ -30,6 +31,7 @@
       {% endfor %}
     </div>
   </section>
+  {% endif %}
   <aside class="stack">
     <section class="card">
       <div class="card-header"><h3>📝 So‘nggi natijalar</h3></div>

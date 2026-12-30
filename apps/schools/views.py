@@ -8,6 +8,7 @@ from django.views.decorators.http import require_POST
 
 from apps.accounts.models import User
 from apps.core.decorators import role_required
+from apps.billing.features import feature_required, user_has_feature
 from apps.core.services import attendance_for_exam, record_audit
 from apps.duels.models import Duel
 from apps.exams.models import Exam, ExamAttempt
@@ -75,6 +76,8 @@ def school_create_view(request):
     if request.method == 'POST' and form.is_valid():
         school = form.save()
         SchoolSettings.objects.get_or_create(school=school)
+        from apps.billing.features import sync_school_subscription
+        sync_school_subscription(school)
         record_audit(request, 'school.created', school, f'Maktab yaratildi: {school.name}')
         messages.success(request, f'{school.name} yaratildi. Endi ichiga kirib foydalanuvchilar qo‘shing.')
         return redirect('school_detail', school_id=school.id)
@@ -101,6 +104,7 @@ def school_detail_view(request, school_id):
 
 
 @role_required('superadmin', 'school_admin')
+@feature_required('enrollments')
 def enrollments_view(request, school_id):
     school = get_object_or_404(School, pk=school_id)
     if not request.user.is_superuser and school != request.user.school:
@@ -112,6 +116,7 @@ def enrollments_view(request, school_id):
 
 
 @role_required('superadmin', 'school_admin')
+@feature_required('enrollments')
 def enrollment_create_view(request):
     school = _school(request)
     form = EnrollmentForm(request.POST or None, school=school)
@@ -127,6 +132,7 @@ def enrollment_create_view(request):
 
 @role_required('superadmin', 'school_admin')
 @require_POST
+@feature_required('enrollments')
 def enrollment_toggle_view(request, enrollment_id):
     enrollment = get_object_or_404(Enrollment.objects.select_related('class_group', 'student'), pk=enrollment_id)
     if not request.user.is_superuser and (
@@ -141,6 +147,7 @@ def enrollment_toggle_view(request, enrollment_id):
 
 
 @role_required('superadmin', 'school_admin')
+@feature_required('enrollments')
 def relationships_view(request, school_id):
     school = get_object_or_404(School, pk=school_id)
     if not request.user.is_superuser and school != request.user.school:
@@ -189,6 +196,8 @@ def school_update_view(request, school_id):
     form = SchoolForm(request.POST or None, request.FILES or None, instance=school)
     if request.method == 'POST' and form.is_valid():
         form.save()
+        from apps.billing.features import sync_school_subscription
+        sync_school_subscription(school)
         record_audit(request, 'school.updated', school, 'Maktab profili yangilandi')
         messages.success(request, 'Maktab profili saqlandi.')
         return redirect('school_detail', school_id=school.id)
@@ -330,6 +339,7 @@ def subject_delete_view(request, subject_id):
 
 
 @role_required('superadmin', 'school_admin')
+@feature_required('academic_ops')
 def academic_year_create_view(request):
     school = _school(request)
     form = AcademicYearForm(request.POST or None)
@@ -346,6 +356,7 @@ def academic_year_create_view(request):
 
 @role_required('superadmin', 'school_admin')
 @require_POST
+@feature_required('academic_ops')
 def class_promote_view(request, class_id):
     old = get_object_or_404(ClassGroup, pk=class_id)
     if not request.user.is_superuser and old.school_id != request.user.school_id:
@@ -384,6 +395,7 @@ def class_promote_view(request, class_id):
 
 @role_required('superadmin', 'school_admin')
 @require_POST
+@feature_required('academic_ops')
 def graduate_archive_view(request, class_id):
     class_group = get_object_or_404(ClassGroup, pk=class_id)
     if not request.user.is_superuser and class_group.school_id != request.user.school_id:
@@ -442,7 +454,7 @@ def my_class_view(request):
         'classes': classes, 'selected_class': selected, 'students': students,
         'assignments': assignments, 'add_form': AddStudentForm(),
         'teacher_subjects': ', '.join(sorted(set(subjects))),
-        'weak_topics': class_weak_topics(selected) if selected else [],
+        'weak_topics': class_weak_topics(selected) if (selected and user_has_feature(request.user, 'weak_topics')) else [],
     })
 
 
@@ -475,6 +487,7 @@ def my_class_add_student(request):
 
 @login_required
 @require_POST
+@feature_required('excel_import')
 def my_class_import(request):
     """Teacher imports students of his class from Excel (ready logins/passwords ok)."""
     class_group = _teacher_class_or_404(request, request.POST.get('class_group'))
@@ -500,6 +513,7 @@ def my_class_import(request):
 
 
 @login_required
+@feature_required('excel_import')
 def my_class_import_template(request):
     if not (request.user.is_superuser or request.user.role in ('teacher', 'school_admin')):
         raise PermissionDenied
@@ -570,6 +584,7 @@ def my_class_attempt_view(request, student_id, attempt_id):
 
 
 @login_required
+@feature_required('exports')
 def class_report_xlsx_view(request):
     class_group = _teacher_class_or_404(request, request.GET.get('class'))
     from apps.reports.services import export_class_xlsx
@@ -577,6 +592,7 @@ def class_report_xlsx_view(request):
 
 
 @login_required
+@feature_required('exports')
 def class_report_pdf_view(request):
     class_group = _teacher_class_or_404(request, request.GET.get('class'))
     from apps.reports.services import export_class_pdf

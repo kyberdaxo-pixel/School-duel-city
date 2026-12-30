@@ -50,6 +50,14 @@ def resolve_chat_id(user=None, role=None):
 
 
 def notify_user(user, text, photo=None, caption='', keyboard=None):
+    # Tariff gate (Stage 8): the bot is a Base+ feature. Superadmins and
+    # school-less staff pass; Pilot Free schools receive no bot messages.
+    try:
+        from apps.billing.features import user_has_feature
+        if user is not None and not user_has_feature(user, 'telegram_bot'):
+            return False
+    except Exception:
+        pass
     chat_id = resolve_chat_id(user)
     if not chat_id:
         return False
