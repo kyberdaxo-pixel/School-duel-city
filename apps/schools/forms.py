@@ -37,15 +37,55 @@ class SchoolForm(forms.ModelForm):
 
 
 class ClassGroupForm(forms.ModelForm):
+    """Create a class: pick the school, grade number (1-11) and class name."""
     class Meta:
         model = ClassGroup
-        fields = ['academic_year', 'name', 'grade', 'is_archived']
+        fields = ['school', 'academic_year', 'grade', 'name']
+        labels = {
+            'school': 'Maktab',
+            'academic_year': 'O‘quv yili',
+            'grade': 'Nechanchi sinf (1–11)',
+            'name': 'Sinf nomi',
+        }
+        help_texts = {
+            'name': 'Masalan: 9-A, 10-B, 11-A',
+            'grade': 'Sinfning raqami — nechanchi sinfligini tanlang',
+        }
+        widgets = {'grade': forms.NumberInput(attrs={'min': 1, 'max': 11, 'placeholder': '9'})}
+
+    school = forms.ModelChoiceField(label='Maktab', queryset=School.objects.all(), required=True)
 
     def __init__(self, *args, **kwargs):
+        actor = kwargs.pop('actor', None)
         school = kwargs.pop('school', None)
         super().__init__(*args, **kwargs)
-        if school:
+        if actor is not None and not actor.is_superuser:
+            # Directors only ever create classes in their own school.
+            self.fields['school'].queryset = School.objects.filter(pk=actor.school_id)
+            self.fields['school'].initial = actor.school
+            self.fields['school'].disabled = True
+            self.fields['academic_year'].queryset = AcademicYear.objects.filter(school=actor.school)
+            school = actor.school
+        elif school is not None:
+            self.fields['school'].initial = school
             self.fields['academic_year'].queryset = AcademicYear.objects.filter(school=school)
+        if school is not None and self.instance.pk:
+            selected_school = self.instance.school
+            self.fields['academic_year'].queryset = AcademicYear.objects.filter(school=selected_school)
+
+    def clean_grade(self):
+        grade = self.cleaned_data.get('grade')
+        if grade is not None and not 1 <= grade <= 11:
+            raise forms.ValidationError('Sinf raqami 1 dan 11 gacha bo‘lsin.')
+        return grade
+
+    def clean(self):
+        cleaned = super().clean()
+        school = cleaned.get('school')
+        year = cleaned.get('academic_year')
+        if school and year and year.school_id != school.pk:
+            self.add_error('academic_year', 'O‘quv yili tanlangan maktabga tegishli bo‘lsin.')
+        return cleaned
 
 
 class EnrollmentForm(forms.ModelForm):
@@ -109,7 +149,7 @@ class TeacherAssignmentForm(forms.ModelForm):
             from apps.accounts.models import User
             self.fields['teacher'].queryset = User.objects.filter(role='teacher', school=school)
             self.fields['class_group'].queryset = school.classes.all()
-            self.fields['subject'].queryset = school.subjects.all()
+            self.fields['subject'].queryset = Subject.catalog_for_school(school)
 
     def clean(self):
         cleaned = super().clean()
@@ -146,3 +186,24 @@ class ParentLinkForm(forms.ModelForm):
             if parent.pk == student.pk:
                 self.add_error('student', 'Bir xil akkaunt tanlangan.')
         return cleaned
+
+
+class AddStudentForm(forms.Form):
+    """Teacher manually adds a student to his class."""
+    first_name = forms.CharField(label='Ism', max_length=150)
+    last_name = forms.CharField(label='Familiya', max_length=150, required=False)
+    username = forms.CharField(label='Login (bo‘sh bo‘lsa avtomatik)', max_length=150, required=False)
+    email = forms.EmailField(label='Email (ixtiyoriy)', required=False)
+
+    def clean_username(self):
+        username = (self.cleaned_data.get('username') or '').strip()
+        if username:
+            from apps.accounts.models import User
+            if User.objects.filter(username__iexact=username).exists():
+                raise forms.ValidationError('Bu login allaqachon band.')
+        return username
+
+
+class ClassImportForm(forms.Form):
+    file = forms.FileField(label='Excel (.xlsx) yoki CSV fayl')
+    help_text = 'Ustunlar: first_name, last_name (yoki ism, familiya), username, email'

@@ -1,4 +1,5 @@
 from django import forms
+from apps.schools.models import Subject
 from .models import Exam, Question, AbsenceExcuse
 
 
@@ -17,7 +18,7 @@ class ExamForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         if school:
             self.fields['academic_year'].queryset = school.academic_years.all()
-            self.fields['subject'].queryset = school.subjects.all()
+            self.fields['subject'].queryset = Subject.catalog_for_school(school)
             self.fields['class_group'].queryset = school.classes.all()
 
     def clean(self):

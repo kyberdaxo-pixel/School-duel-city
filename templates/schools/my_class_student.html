@@ -1,0 +1,14 @@
+{% extends 'base.html' %}{% load ui %}
+{% block title %}{{ student.display_name }}{% endblock %}
+{% block page_title %}O‘quvchi natijalari{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h2>{{ student.display_name }}</h2><p>@{{ student.username }} · {{ student.school.name|default:'' }}{% for e in enrollments %} · {{ e.class_group.name }}{% endfor %}</p></div><a class="button" href="{% url 'my_class' %}">Sinfimga qaytish</a></div>
+{% for attempt in attempts %}
+<section class="card" style="margin-bottom:16px">
+  <div class="card-header"><div><h3>{{ attempt.exam.title }}</h3><p>{{ attempt.exam.subject.name }} · {{ attempt.exam.class_group.name }} · {{ attempt.submitted_at|date:'d M Y, H:i'|default:'Hali topshirilmagan' }}</p></div><span class="badge {% if attempt.percentage >= 50 %}badge-success{% else %}badge-danger{% endif %}">{{ attempt.percentage }}%</span></div>
+  <div class="card-body"><div class="button-row" style="justify-content:space-between"><span class="muted small">Ball: <strong class="text-primary">{{ attempt.score }} / {{ attempt.max_score }}</strong> · Holat: {{ attempt.get_status_display }}</span><a class="button button-small" href="{% url 'my_class_attempt' student.id attempt.id %}">Xatolarni ko‘rish {% icon 'arrow' %}</a></div></div>
+</section>
+{% empty %}
+<section class="card empty-state"><h3>Natijalar hali yo‘q</h3><p>Bu o‘quvchi sizning fan/sinfingiz imtihonlarini topshirganda natijalar chiqadi.</p></section>
+{% endfor %}
+{% endblock %}

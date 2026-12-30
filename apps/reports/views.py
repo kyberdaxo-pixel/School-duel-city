@@ -50,3 +50,41 @@ def export_pdf_view(request, exam_id):
     if settings and not settings.export_enabled:
         raise PermissionDenied
     return export_pdf(exam)
+
+
+@login_required
+def my_results_view(request):
+    """Student sees only his own results; parents see their children's."""
+    from apps.exams.models import ExamAttempt
+    if request.user.role == 'student':
+        attempts = request.user.exam_attempts.select_related('exam', 'exam__subject', 'exam__class_group')
+    elif request.user.role == 'parent':
+        child_ids = request.user.children_links.values_list('student_id', flat=True)
+        attempts = ExamAttempt.objects.filter(student_id__in=child_ids).select_related('exam', 'exam__subject', 'exam__class_group', 'student')
+    else:
+        attempts = ExamAttempt.objects.none()
+    return render(request, 'reports/my_results.html', {'attempts': attempts[:200]})
+
+
+@login_required
+def my_attempt_detail_view(request, attempt_id):
+    """Per-question breakdown of one attempt (where mistakes were made)."""
+    from apps.exams.models import ExamAttempt
+    from apps.schools.services import student_attempt_breakdown
+    attempt_qs = ExamAttempt.objects.select_related('exam', 'exam__subject', 'exam__class_group', 'student')
+    if request.user.role == 'student':
+        attempt_qs = attempt_qs.filter(student=request.user)
+    elif request.user.role == 'parent':
+        attempt_qs = attempt_qs.filter(student_id__in=request.user.children_links.values_list('student_id', flat=True))
+    elif request.user.is_superuser:
+        pass
+    elif request.user.school_id:
+        attempt_qs = attempt_qs.filter(exam__school=request.user.school)
+    else:
+        raise PermissionDenied
+    attempt = get_object_or_404(attempt_qs, pk=attempt_id)
+    breakdown = student_attempt_breakdown(attempt)
+    return render(request, 'reports/my_attempt_detail.html', {
+        'attempt': attempt, 'breakdown': breakdown,
+        'wrong_count': sum(1 for row in breakdown if not row['is_correct']),
+    })

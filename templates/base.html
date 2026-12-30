@@ -1,16 +1,16 @@
 {% load static ui %}
 <!doctype html>
-<html lang="uz" data-theme="light">
+<html lang="uz" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#c9252d">
+  <meta name="theme-color" content="#09090B">
   <title>{% block title %}School Duel City{% endblock %} · School Duel City</title>
   <link rel="icon" href="{% static 'img/favicon.svg' %}" type="image/svg+xml">
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
   <script>
     (function () {
-      try { document.documentElement.dataset.theme = localStorage.getItem('sdc-theme') || 'light'; } catch (e) {}
+      try { document.documentElement.dataset.theme = localStorage.getItem('sdc-theme') || 'dark'; } catch (e) {}
     })();
   </script>
 </head>
@@ -27,22 +27,70 @@
         <span class="school-chip-icon">{% icon 'school' %}</span>
         <span><small>FAOL MAKTAB</small><strong>{{ current_school.name|default:'Butun shahar' }}</strong></span>
       </div>
-      <nav class="main-nav" aria-label="Asosiy menyu">
+      <nav class="main-nav" aria-label="Asosiy menyu" data-nav-scroll>
+        {% if user.is_superuser %}
         <span class="nav-label">BOSHQARUV</span>
         <a class="nav-item {% if request.path == '/dashboard/' or request.path == '/' %}active{% endif %}" href="{% url 'dashboard' %}">{% icon 'home' %}<span>Boshlang‘ich panel</span></a>
+        <span class="nav-label nav-label-spaced">MAKTABLAR</span>
+        <a class="nav-item {% if request.path == '/schools/' or request.path == '/schools/create/' %}active{% endif %}" href="{% url 'schools' %}">{% icon 'school' %}<span>Maktablar ro‘yxati</span></a>
+        <span class="nav-label nav-label-spaced">FANLAR</span>
+        <a class="nav-item {% if '/subjects' in request.path %}active{% endif %}" href="{% url 'subjects' %}">{% icon 'book' %}<span>Fanlar katalogi</span><span class="nav-hint">barchaga</span></a>
+        <span class="nav-label nav-label-spaced">FOYDALANUVCHILAR</span>
+        <a class="nav-item {% if '/users' in request.path %}active{% endif %}" href="{% url 'users' %}">{% icon 'users' %}<span>Foydalanuvchilar</span></a>
+        <a class="nav-item {% if '/change-requests' in request.path %}active{% endif %}" href="{% url 'change_requests' %}">{% icon 'bell' %}<span>O‘zgarish so‘rovlari</span>{% if pending_change_requests %}<span class="nav-badge">{{ pending_change_requests }}</span>{% endif %}</a>
+        <span class="nav-label nav-label-spaced">PLATFORMA</span>
         <a class="nav-item {% if '/duels' in request.path %}active{% endif %}" href="{% url 'duels' %}">{% icon 'map' %}<span>Duel City</span><span class="nav-dot"></span></a>
         <a class="nav-item {% if '/exams' in request.path %}active{% endif %}" href="{% url 'exams' %}">{% icon 'exam' %}<span>Imtihonlar</span></a>
-        {% if user.is_superuser or user.role == 'school_admin' or user.role == 'teacher' %}
-        <a class="nav-item {% if '/reports' in request.path %}active{% endif %}" href="{% url 'reports' %}">{% icon 'chart' %}<span>Hesobotlar</span></a>
-        {% endif %}
-        <span class="nav-label nav-label-spaced">TASHKILLASH</span>
-        {% if user.is_superuser or user.role == 'school_admin' %}
-        <a class="nav-item {% if '/schools' in request.path or '/classes' in request.path or '/settings' in request.path %}active{% endif %}" href="{% if current_school %}{% url 'school_detail' current_school.id %}{% else %}{% url 'schools' %}{% endif %}">{% icon 'school' %}<span>Maktab va sinflar</span></a>
+        <a class="nav-item {% if '/reports' in request.path %}active{% endif %}" href="{% url 'reports' %}">{% icon 'chart' %}<span>Hisobotlar</span></a>
+        <span class="nav-label nav-label-spaced">TIZIM</span>
+        <a class="nav-item {% if '/audit' in request.path %}active{% endif %}" href="{% url 'audit' %}">{% icon 'shield' %}<span>Audit loglar</span></a>
+        <a class="nav-item {% if '/billing' in request.path %}active{% endif %}" href="{% url 'billing' %}">{% icon 'card' %}<span>Moliya va obuna</span></a>
+        <a class="nav-item {% if '/platform-texts' in request.path %}active{% endif %}" href="{% url 'platform_texts' %}">{% icon 'book' %}<span>Platforma matnlari</span><span class="nav-hint">e’lon</span></a>
+        {% elif user.role == 'school_admin' %}
+        <span class="nav-label">DIREKTOR PANELI</span>
+        <a class="nav-item {% if request.path == '/dashboard/' or request.path == '/' %}active{% endif %}" href="{% url 'dashboard' %}">{% icon 'home' %}<span>Boshlang‘ich panel</span></a>
+        {% if current_school %}<a class="nav-item {% if '/schools/' in request.path %}active{% endif %}" href="{% url 'school_detail' current_school.id %}">{% icon 'school' %}<span>Mening maktabim</span></a>{% endif %}
         <a class="nav-item {% if '/users' in request.path %}active{% endif %}" href="{% url 'users' %}">{% icon 'users' %}<span>Foydalanuvchilar</span></a>
-        {% endif %}
+        <a class="nav-item {% if '/change-requests' in request.path %}active{% endif %}" href="{% url 'change_requests' %}">{% icon 'bell' %}<span>O‘zgarish so‘rovlari</span>{% if pending_change_requests %}<span class="nav-badge">{{ pending_change_requests }}</span>{% endif %}</a>
+        <span class="nav-label nav-label-spaced">O‘QUV JARAYONI</span>
+        <a class="nav-item {% if '/exams' in request.path %}active{% endif %}" href="{% url 'exams' %}">{% icon 'exam' %}<span>Imtihonlar</span></a>
+        <a class="nav-item {% if '/reports' in request.path %}active{% endif %}" href="{% url 'reports' %}">{% icon 'chart' %}<span>Hisobotlar</span></a>
+        <a class="nav-item {% if '/duels' in request.path %}active{% endif %}" href="{% url 'duels' %}">{% icon 'map' %}<span>Duel City</span><span class="nav-dot"></span></a>
+        <span class="nav-label nav-label-spaced">TIZIM</span>
         <a class="nav-item {% if '/billing' in request.path %}active{% endif %}" href="{% url 'billing' %}">{% icon 'card' %}<span>Obuna va to‘lov</span></a>
-        {% if user.is_superuser or user.role == 'school_admin' or user.role == 'moderator' or user.role == 'support_agent' or user.role == 'finance_admin' %}
-        <a class="nav-item {% if '/audit' in request.path %}active{% endif %}" href="{% url 'audit' %}">{% icon 'shield' %}<span>Xavfsizlik</span></a>
+        <a class="nav-item {% if '/audit' in request.path %}active{% endif %}" href="{% url 'audit' %}">{% icon 'shield' %}<span>Loglar</span></a>
+        {% elif user.role == 'teacher' %}
+        <span class="nav-label">USTOZ PANELI</span>
+        <a class="nav-item {% if request.path == '/dashboard/' or request.path == '/' %}active{% endif %}" href="{% url 'dashboard' %}">{% icon 'home' %}<span>Boshlang‘ich panel</span></a>
+        <a class="nav-item {% if '/sinfim' in request.path %}active{% endif %}" href="{% url 'my_class' %}">{% icon 'users' %}<span>Sinfim</span></a>
+        <a class="nav-item {% if '/exams' in request.path %}active{% endif %}" href="{% url 'exams' %}">{% icon 'exam' %}<span>Imtihonlar</span></a>
+        <a class="nav-item {% if '/reports' in request.path %}active{% endif %}" href="{% url 'reports' %}">{% icon 'chart' %}<span>Sinf hisobotlari</span></a>
+        <a class="nav-item {% if '/duels' in request.path %}active{% endif %}" href="{% url 'duels' %}">{% icon 'map' %}<span>Duel City</span></a>
+        {% elif user.role == 'student' %}
+        <span class="nav-label">O‘QUVCHI PANELI</span>
+        <a class="nav-item {% if request.path == '/dashboard/' or request.path == '/' %}active{% endif %}" href="{% url 'dashboard' %}">{% icon 'home' %}<span>Boshlang‘ich panel</span></a>
+        <a class="nav-item {% if '/exams' in request.path %}active{% endif %}" href="{% url 'exams' %}">{% icon 'exam' %}<span>Imtihonlarim</span></a>
+        <a class="nav-item {% if '/my-results' in request.path %}active{% endif %}" href="{% url 'my_results' %}">{% icon 'chart' %}<span>Natijalarim</span></a>
+        <a class="nav-item {% if '/duels' in request.path %}active{% endif %}" href="{% url 'duels' %}">{% icon 'map' %}<span>Duel City</span></a>
+        {% elif user.role == 'parent' %}
+        <span class="nav-label">OTA-ONA PANELI</span>
+        <a class="nav-item {% if request.path == '/dashboard/' or request.path == '/' %}active{% endif %}" href="{% url 'dashboard' %}">{% icon 'home' %}<span>Boshlang‘ich panel</span></a>
+        <a class="nav-item {% if '/my-results' in request.path %}active{% endif %}" href="{% url 'my_results' %}">{% icon 'chart' %}<span>Farzand natijalari</span></a>
+        <a class="nav-item {% if '/exams' in request.path %}active{% endif %}" href="{% url 'exams' %}">{% icon 'exam' %}<span>Imtihonlar</span></a>
+        <a class="nav-item {% if '/duels' in request.path %}active{% endif %}" href="{% url 'duels' %}">{% icon 'map' %}<span>Duel City</span></a>
+        {% elif user.role == 'finance_admin' %}
+        <span class="nav-label">MOLIYA PANELI</span>
+        <a class="nav-item {% if request.path == '/dashboard/' or request.path == '/' %}active{% endif %}" href="{% url 'dashboard' %}">{% icon 'home' %}<span>Boshlang‘ich panel</span></a>
+        <a class="nav-item {% if '/billing' in request.path %}active{% endif %}" href="{% url 'billing' %}">{% icon 'card' %}<span>Moliya va obuna</span></a>
+        <a class="nav-item {% if '/audit' in request.path %}active{% endif %}" href="{% url 'audit' %}">{% icon 'shield' %}<span>Loglar</span></a>
+        {% else %}
+        <span class="nav-label">PANEL</span>
+        <a class="nav-item {% if request.path == '/dashboard/' or request.path == '/' %}active{% endif %}" href="{% url 'dashboard' %}">{% icon 'home' %}<span>Boshlang‘ich panel</span></a>
+        <a class="nav-item {% if '/exams' in request.path %}active{% endif %}" href="{% url 'exams' %}">{% icon 'exam' %}<span>Imtihonlar</span></a>
+        <a class="nav-item {% if '/duels' in request.path %}active{% endif %}" href="{% url 'duels' %}">{% icon 'map' %}<span>Duel City</span></a>
+        {% if user.role == 'moderator' or user.role == 'support_agent' %}
+        <a class="nav-item {% if '/audit' in request.path %}active{% endif %}" href="{% url 'audit' %}">{% icon 'shield' %}<span>Loglar</span></a>
+        {% endif %}
         {% endif %}
       </nav>
       <div class="sidebar-bottom">
@@ -73,7 +121,7 @@
         {% if messages %}<div class="messages">{% for message in messages %}<div class="message message-{{ message.tags }}">{% icon 'check' %}<span>{{ message }}</span><button data-dismiss-message aria-label="Yopish">×</button></div>{% endfor %}</div>{% endif %}
         {% block content %}{% endblock %}
       </div>
-      <footer class="site-footer"><span>© 2026 School Duel City</span><span class="footer-developer"><strong>Developed by Xalilulloh</strong></span></footer>
+      <footer class="site-footer"><span>© School Duel City</span><span class="footer-developer"><strong>Developed by Xalilulloh</strong></span></footer>
     </main>
   </div>
 {% else %}
@@ -91,6 +139,35 @@
   {% endblock %}
   {% block public_content %}{% endblock %}
   <footer class="public-footer"><span>School Duel City · Ta’limni birga yuksaltiramiz</span><span><strong>Developed by Xalilulloh</strong></span></footer>
+{% endif %}
+{% if platform_text %}
+<div class="modal-overlay" id="termsModal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="termsModalTitle">
+    <div class="modal-head"><h3 id="termsModalTitle">📜 Platforma shartlari va maxfiylik</h3><button type="button" class="icon-button subtle" data-close-modal aria-label="Yopish">×</button></div>
+    <div class="modal-body">
+      <h4>Platforma shartlari</h4>
+      <div class="modal-text">{{ platform_text.terms_body|linebreaksbr }}</div>
+      <h4 id="privacySection" style="margin-top:18px">🔒 Maxfiylik siyosati</h4>
+      <div class="modal-text">{{ platform_text.privacy_body|linebreaksbr }}</div>
+    </div>
+    <div class="modal-actions">
+      {% if user.is_authenticated and show_terms %}
+      <button type="button" class="button button-primary" data-ack-modal="terms">Qabul qilaman va tushundim ✓</button>
+      {% else %}
+      <button type="button" class="button button-primary" data-close-modal">Tushundim</button>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endif %}
+{% if user.is_authenticated and show_announcement and platform_text %}
+<div class="modal-overlay" id="announcementModal" hidden>
+  <div class="modal-card modal-card-small" role="dialog" aria-modal="true" aria-labelledby="announcementTitle">
+    <div class="modal-head"><h3 id="announcementTitle">{{ platform_text.announcement_title }}</h3></div>
+    <div class="modal-body"><div class="modal-text">{{ platform_text.announcement_body|linebreaksbr }}</div></div>
+    <div class="modal-actions"><button type="button" class="button button-primary" data-ack-modal="announcement">OK</button></div>
+  </div>
+</div>
 {% endif %}
 <script src="{% static 'js/app.js' %}"></script>
 {% block extra_scripts %}{% endblock %}

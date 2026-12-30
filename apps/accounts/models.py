@@ -23,6 +23,7 @@ class User(AbstractUser):
     role = models.CharField(max_length=30, choices=Role.choices, default=Role.STUDENT)
     phone = models.CharField(max_length=40, blank=True)
     telegram_username = models.CharField(max_length=80, blank=True)
+    telegram_chat_id = models.CharField(max_length=32, blank=True, help_text='Telegram bot shu chat_id ga shaxsiy hisobot yuboradi')
     language = models.CharField(max_length=10, default='uz_lat')
     timezone = models.CharField(max_length=80, default='Asia/Tashkent')
     avatar = models.ImageField(upload_to='avatars/', blank=True, null=True)
@@ -107,3 +108,51 @@ class PasswordResetToken(models.Model):
     expires_at = models.DateTimeField()
     used_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class ProfileChangeRequest(models.Model):
+    """A user request to change class and/or subjects.
+
+    The request is sent to both the platform superadmin and the school
+    director.  As soon as *either* of them approves it, the change is
+    applied immediately (see apps.accounts.services.apply_change_request).
+    """
+
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Tasdiq kutilmoqda'
+        APPROVED = 'approved', 'Tasdiqlandi'
+        REJECTED = 'rejected', 'Rad etildi'
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='change_requests')
+    school = models.ForeignKey('schools.School', on_delete=models.CASCADE, related_name='change_requests')
+    change_class = models.BooleanField(default=False)
+    change_subjects = models.BooleanField(default=False)
+    requested_class = models.ForeignKey(
+        'schools.ClassGroup', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='change_requests',
+    )
+    requested_subjects = models.ManyToManyField('schools.Subject', blank=True, related_name='change_requests')
+    reason = models.TextField(blank=True)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
+    reviewed_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='reviewed_change_requests')
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f'{self.user} · {self.get_status_display()}'
+
+    @property
+    def is_pending(self):
+        return self.status == self.Status.PENDING
+
+    def can_be_reviewed_by(self, actor):
+        """Superadmin or the director (school_admin) of the same school."""
+        if not actor or not actor.is_authenticated:
+            return False
+        if actor.is_superuser:
+            return True
+        return actor.role == 'school_admin' and actor.school_id == self.school_id

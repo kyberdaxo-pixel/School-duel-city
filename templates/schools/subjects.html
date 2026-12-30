@@ -1,0 +1,17 @@
+{% extends 'base.html' %}{% load ui %}
+{% block title %}Fanlar{% endblock %}
+{% block page_title %}Fanlar katalogi{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h2>Fanlar katalogi</h2><p>Bu yerda superadmin qo‘shgan fanlar <strong>barcha maktablar uchun doimiy (const)</strong> bo‘ladi — maktablar ularni o‘zgartira olmaydi, faqat imtihon va ustoz biriktirishda ishlatadi.</p></div><div class="heading-actions"><a class="button button-primary" href="{% url 'subject_create' %}">{% icon 'plus' %} Fan qo‘shish</a></div></div>
+<div class="grid grid-3" style="margin-bottom:18px">
+  <article class="card kpi-card"><div class="kpi-value tabular">{{ subjects|length }}</div><div class="kpi-label">Global fanlar (barcha maktablarga)</div></article>
+  <article class="card kpi-card"><div class="kpi-value tabular">{{ local_count }}</div><div class="kpi-label">Maktablarning o‘z fanlari</div></article>
+</div>
+<section class="card">
+  <div class="card-header"><div><h3>Global fanlar ro‘yxati</h3><p>Doimiy katalog — o‘zgarmas</p></div></div>
+  <div class="table-wrap"><table class="data-table"><thead><tr><th>Fan</th><th>Kod</th><th>Holat</th><th>Imtihonlarda ishlatilishi</th><th>Amallar</th></tr></thead><tbody>
+  {% for subject in subjects %}<tr><td><strong>{{ subject.name }}</strong></td><td>{{ subject.code|default:'—' }}</td><td><span class="badge badge-success">Barcha maktablarda</span></td><td class="tabular">{{ subject.usage }} imtihon</td><td><div class="button-row"><a class="button button-small" href="{% url 'subject_update' subject.id %}">{% icon 'edit' %} Tahrirlash</a><form method="post" action="{% url 'subject_delete' subject.id %}" data-confirm="Fan o‘chirilsinmi?">{% csrf_token %}<button class="button button-small button-danger" type="submit">O‘chirish</button></form></div></td></tr>
+  {% empty %}<tr><td colspan="5"><div class="empty-state"><h3>Fanlar hali yo‘q</h3><p>«Fan qo‘shish» bilan birinchi global fanni yarating — u barcha maktablarda chiqadi.</p></div></td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+{% endblock %}

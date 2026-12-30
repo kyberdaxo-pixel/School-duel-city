@@ -19,7 +19,18 @@ def audit_view(request):
     action = request.GET.get('action')
     if action:
         logs = logs.filter(action__icontains=action)
-    return render(request, 'audit/audit.html', {'logs': logs[:200], 'action': action, 'chain_valid': verify_chain()})
+    selected_school = request.GET.get('school') or ''
+    if request.user.is_superuser and selected_school:
+        logs = logs.filter(school_id=selected_school)
+    from apps.schools.models import School
+    schools = School.objects.all() if request.user.is_superuser else School.objects.none()
+    payments_pending = 0
+    try:
+        from apps.billing.models import Payment
+        payments_pending = Payment.objects.filter(status=Payment.Status.PENDING).count() if request.user.is_superuser or request.user.role == 'finance_admin' else 0
+    except Exception:
+        payments_pending = 0
+    return render(request, 'audit/audit.html', {'logs': logs[:200], 'action': action, 'chain_valid': verify_chain(), 'schools': schools, 'selected_school': selected_school, 'payments_pending': payments_pending})
 
 
 @role_required('superadmin')

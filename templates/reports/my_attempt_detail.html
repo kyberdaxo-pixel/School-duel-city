@@ -1,0 +1,17 @@
+{% extends 'base.html' %}{% load ui %}
+{% block title %}Imtihon tahlili{% endblock %}
+{% block page_title %}Qayerda xato qilgani{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h2>{{ attempt.exam.title }}</h2><p>{{ attempt.student.display_name }} · {{ attempt.exam.subject.name }} · Ball: <strong class="text-primary">{{ attempt.score }}/{{ attempt.max_score }} ({{ attempt.percentage }}%)</strong> · Noto‘g‘ri: {{ wrong_count }} ta</p></div><a class="button" href="{% url 'my_results' %}">Natijalarga qaytish</a></div>
+<section class="card">
+  <div class="table-wrap"><table class="data-table"><thead><tr><th>#</th><th>Savol</th><th>Sizning javobingiz</th><th>To‘g‘ri javob</th><th>Ball</th></tr></thead><tbody>
+  {% for row in breakdown %}<tr>
+    <td class="tabular">{{ forloop.counter }}</td>
+    <td>{{ row.question.text }}{% if row.question.explanation %}<span class="cell-subtitle">Izoh: {{ row.question.explanation }}</span>{% endif %}</td>
+    <td>{% if row.is_correct %}<span class="badge badge-success">✓</span>{% else %}<span class="badge badge-danger">✗</span>{% endif %} {{ row.student_answer }}</td>
+    <td class="text-soft">{{ row.correct_answer }}</td>
+    <td class="tabular"><strong>{{ row.points_awarded }}</strong> / {{ row.points }}</td>
+  </tr>{% empty %}<tr><td colspan="5" class="muted">Savollar topilmadi.</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+{% endblock %}

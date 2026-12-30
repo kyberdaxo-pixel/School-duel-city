@@ -68,16 +68,40 @@ class ClassGroup(models.Model):
 
 
 class Subject(models.Model):
-    school = models.ForeignKey(School, on_delete=models.CASCADE, related_name='subjects')
+    """A school subject.
+
+    Subjects created by the platform superadmin (``is_global=True``,
+    ``school=None``) form the constant catalogue that is offered to *every*
+    school and cannot be edited or deleted by schools.  Subjects created by
+    a school itself stay private to that school (``is_global=False``).
+    """
+
+    school = models.ForeignKey(School, on_delete=models.CASCADE, related_name='subjects', null=True, blank=True)
     name = models.CharField(max_length=120)
     code = models.CharField(max_length=20, blank=True)
+    is_global = models.BooleanField(default=False)
 
     class Meta:
         ordering = ['name']
-        constraints = [models.UniqueConstraint(fields=['school', 'name'], name='unique_school_subject')]
+        constraints = [
+            models.UniqueConstraint(fields=['school', 'name'], condition=models.Q(is_global=False), name='unique_school_subject'),
+            models.UniqueConstraint(fields=['name'], condition=models.Q(is_global=True), name='unique_global_subject_name'),
+        ]
 
     def __str__(self):
         return self.name
+
+    @property
+    def is_locked(self):
+        """Global subjects are constant for all schools."""
+        return self.is_global
+
+    @classmethod
+    def catalog_for_school(cls, school):
+        """Global (superadmin) subjects plus the school's own subjects."""
+        if school is None:
+            return cls.objects.filter(is_global=True)
+        return cls.objects.filter(models.Q(is_global=True) | models.Q(school=school))
 
 
 class Enrollment(models.Model):
@@ -96,15 +120,18 @@ class Enrollment(models.Model):
 
 
 class TeacherAssignment(models.Model):
+    # class_group is optional: a teacher may be assigned to one or more
+    # subjects without (yet) being attached to a concrete class.  Such a
+    # subject-only assignment must never raise a validation error.
     teacher = models.ForeignKey('accounts.User', on_delete=models.CASCADE, related_name='teacher_assignments')
-    class_group = models.ForeignKey(ClassGroup, on_delete=models.CASCADE, related_name='teacher_assignments')
+    class_group = models.ForeignKey(ClassGroup, on_delete=models.CASCADE, related_name='teacher_assignments', null=True, blank=True)
     subject = models.ForeignKey(Subject, on_delete=models.CASCADE, related_name='teacher_assignments')
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=['teacher', 'class_group', 'subject'], name='unique_teacher_assignment')]
 
     def __str__(self):
-        return f'{self.teacher} · {self.class_group} · {self.subject}'
+        return f'{self.teacher} · {self.class_group or "sinf biriktirilmagan"} · {self.subject}'
 
 
 class SchoolSettings(models.Model):
